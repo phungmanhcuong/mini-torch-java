@@ -107,15 +107,15 @@ Of the 19 comparisons with PyTorch above, mini-torch-java is faster in 13 and sl
   products. This is the limit of the approach, and the section "What Java itself offers" below says why:
   PyTorch's product keeps the processor's two multiply-add units busy about 90% of the time (36 of the 40 billion
   operations a second that a loop without memory reaches on this core); the loop Java compiles from
-  [`VectorMatMul`](../src/main/java/minitorch/VectorMatMul.java) reaches about 78%.
+  [`VectorMatMul`](../src/main/java/minitorch/VectorMatMul.java) reaches 74 to 78%.
 - **PyTorch's times at 8 threads swing a lot.** Its Conv2d took 15.3 ms in this run and 6.2 ms in the run
   before; its softmax 3.0 ms and 0.46 ms; its LayerNorm 0.53 ms and 3.9 ms. So read the 8-thread rows as "which
-  one is usually ahead", not to the decimal. mini-torch-java's times move too, by up to 30%. Other programs use
+  one is usually ahead", not to the decimal. mini-torch-java's times move too, by up to 40%. Other programs use
   this server: a measurement was repeated if they took more than 1.5 cores during it.
 - **The language model:** one training step of SmolLM2-135M takes 2.1 s, against 2.7 s in PyTorch and 2.1 s in
   small-llm-json-cpu's NumPy engine. It took 5.1 s in version 0.2.0.
-- **Against the engine it came from** (small-llm-json-cpu's Java engine): the matrix product is 1.5 times faster
-  and the Linear layer 1.7 to 1.8 times.
+- **Against the engine it came from** (small-llm-json-cpu's Java engine): the matrix product is 1.3 to 1.6 times
+  faster and the Linear layer 1.7 to 1.8 times.
 
 ## What Java itself offers
 
@@ -131,14 +131,14 @@ taken from what the makers of Java's compiler and vector API have written, and t
 | Switch the vector API's bounds checks off (`jdk.incubator.vector.VECTOR_ACCESS_OOB_CHECK=0`) | a switch for investigations in the vector API | slower: 13.0 ms |
 | No tiered compilation (`-XX:-TieredCompilation`) | advice for benchmarks from the vector API's lead | no real change |
 | No safepoint checks in counted loops, another instruction order, huge memory pages, another garbage collector | compiler and memory switches | no real change, or slower |
-| A different shape of block (11 shapes), order of walking through memory (3), length of a pass (9) | the method of the BLIS library | the best ones are within 5% of each other |
+| A different shape of block (11 shapes), order of walking through memory (3), length of a pass (11) | the method of the BLIS library | the best ones are within 5% of each other |
 
-What remains is a gap of about 15% on one core, and it has a known reason. A processor core does at most two
-multiply-adds per step, and for each one Java's compiled loop spends 1.8 instructions (the loads and the
-counting come on top), where a loop written by hand in assembly spends about 1.2: ARM has an instruction that
-multiplies by one number picked out of a vector, and Java's vector API cannot ask for it, so every number of A
-must be stored four times over and loaded as a vector of its own. The author of Java's own port of the BLAS
-library reports the same wall (15 against 25 billion operations a second on his machine). The two switches are
+What remains is a gap of 15 to 22% on one core, and it has a known reason. A processor core does at most two
+multiply-adds per step, and for each multiply-add Java's compiled loop runs 1.8 instructions in all (the loads
+and the counting included); a loop written by hand in assembly needs fewer. One reason: ARM has an instruction
+that multiplies by one number picked out of a vector, and Java's vector API cannot ask for it, so every number
+of A must be stored four times over and loaded as a vector of its own. The author of a Java port of the BLAS
+library (netlib) reports the same wall: 15 against 25 billion operations a second on his machine. The two switches are
 in [`run.sh`](../run.sh) and [`benchmarks/run.sh`](../benchmarks/run.sh); the old engine runs without them,
 because they make it slower (19.7 ms against 13.7 ms).
 
