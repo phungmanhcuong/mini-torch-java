@@ -77,7 +77,7 @@ small-llm-json-cpu's tester on its 600 test messages:
 | | This library | small-llm-json-cpu's Java engine |
 |---|---|---|
 | Loss of each of the 81 steps | within 0.0004 of the other run's, 78 of 81 the same to 4 decimals | |
-| Time for the 81 steps | 6.6 minutes | 8.5 minutes |
+| Time for the 81 steps | 6.6 minutes (while other programs used the server) | 8.5 minutes |
 | Answers fully right: same patterns / new patterns / written by another model | 97.0% / 92.5% / 96.5% | 97.0% / 92.5% / 96.5% |
 | 60 of the test messages answered by this library's own `write` | the same text as the tester's for all 60 | |
 

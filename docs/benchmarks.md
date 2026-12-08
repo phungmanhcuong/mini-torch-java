@@ -1,7 +1,7 @@
 # Benchmarks
 
 How fast is it? Since version 0.3.0, faster than PyTorch on a CPU for most of the work measured here, and slower
-for large matrix products, which PyTorch hands to a math library written in assembly. This page has the numbers,
+for large matrix products, which PyTorch hands to a hand-tuned math library. This page has the numbers,
 what was done to get them, and where the limit is.
 
 <p align="center">
@@ -100,13 +100,15 @@ Of the 19 comparisons with PyTorch above, mini-torch-java is faster in 10, the s
   a fifth at 8 threads; cross-entropy takes half the time on one core. With tensors this small, PyTorch's fixed
   cost per operation counts more than the arithmetic.
 - **Large matrix products on one core are 1.2 to 1.3 times slower**, and with them the Linear layer, which is two
-  such products. This is the limit of the approach: PyTorch's product (OpenBLAS, written in assembly) keeps the
-  processor's two multiply-add units busy 90% of the time; the loop Java compiles from
-  [`VectorMatMul`](../src/main/java/minitorch/VectorMatMul.java) reaches about 75%. Nine shapes of the inner loop,
-  three orders of walking through memory and loop unrolling were measured; none got past that.
+  such products. This is the limit of the approach: PyTorch's product keeps the processor's two multiply-add
+  units busy about 90% of the time (36 of the 40 billion operations a second that a loop without memory reaches
+  on this core); the loop Java compiles from [`VectorMatMul`](../src/main/java/minitorch/VectorMatMul.java) reaches
+  about 72%. Eleven shapes of the inner loop, three orders of walking through memory and loop unrolling were
+  measured; none got past that.
 - **Conv2d and LayerNorm on one core are level** with PyTorch.
 - **At 8 threads** the 512 × 512 product is a little faster than PyTorch's, the larger one 1.2 times slower, and
-  Linear and Conv2d 1.4 to 1.6 times slower: PyTorch uses its own library for these two layers.
+  Linear and Conv2d 1.4 to 1.6 times slower. (PyTorch runs these two layers in a way of its own: they use
+  several cores even when it is told to use one.)
 - **PyTorch's times at 8 threads swing a lot on small work.** Its LayerNorm took 3.9 ms in this run and 0.48 ms
   in the run for version 0.2.0; its cross-entropy 2.6 ms and 0.78 ms. Against the faster of those numbers,
   mini-torch-java's LayerNorm (0.61 ms) would be 1.3 times slower, not 6.4 times faster. Other programs use this
@@ -127,11 +129,11 @@ In the order of how much each one gave:
 | Loops written as "for i below a limit, i grows by a fixed step" | [`VectorRows`](../src/main/java/minitorch/VectorRows.java) | 2 to 3 times: only then does Java drop the bounds checks and unroll the loop |
 | `Linear` and `Conv2d` as one operation each; a transposed table read in place | [`Functional`](../src/main/java/minitorch/nn/Functional.java), [`Matrix`](../src/main/java/minitorch/Matrix.java) | Conv2d 2 times faster; no copy of the 28-million-number output table of SmolLM2 per step |
 | The matrix product on blocks of 4 rows by 6 vectors, both tables packed, rows of A stored already repeated, each packed block an array read from place 0 | [`VectorMatMul`](../src/main/java/minitorch/VectorMatMul.java) | 1.3 times on one core |
-| Helper threads that stay awake for 0.2 ms after a loop | [`Threads`](../src/main/java/minitorch/Threads.java) | up to 2 times at 8 threads on short work |
-| `Adam` and gradient clipping on all threads; a weight keeps the gradient array it is handed | [`Adam`](../src/main/java/minitorch/optim/Adam.java), [`Tensor`](../src/main/java/minitorch/Tensor.java) | 0.7 s of each 5.9 s SmolLM2 step with 8 examples |
+| Helper threads that stay awake for 0.2 ms after a loop | [`Threads`](../src/main/java/minitorch/Threads.java) | 1.4 to 2 times at 8 threads on short work |
+| `Adam` and gradient clipping on all threads; a weight keeps the gradient array it is handed | [`Adam`](../src/main/java/minitorch/optim/Adam.java), [`Tensor`](../src/main/java/minitorch/Tensor.java) | with the grouped packing, a SmolLM2 step with 8 examples went from 5.9 s to 4.5 s |
 
-Two things that were measured and did not help: a wider or narrower block in the product (all shapes land within
-10% of each other), and settings of Java's garbage collector.
+Two things that were measured and did not help: a wider or narrower block in the product (the five best shapes
+are within 5% of each other), and settings of Java's garbage collector.
 
 ## Run it yourself
 
