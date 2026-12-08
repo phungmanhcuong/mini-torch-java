@@ -186,6 +186,9 @@ class OptimTest {
         assertThrows(IllegalArgumentException.class, () -> new SGD(p, 0.01).setLr(-1.0));
         assertThrows(IllegalArgumentException.class, () -> new SGD(p, 0.01).setLr(Double.NaN));
         assertThrows(IllegalArgumentException.class, () -> new SGD(List.of(), 0.01));
+        Parameter twice = new Parameter(Tensor.zeros(1));
+        assertThrows(IllegalArgumentException.class, () -> new SGD(List.of(twice, twice), 0.01));
+        assertThrows(IllegalArgumentException.class, () -> new Adam(List.of(twice, twice), 0.01));
         assertThrows(IllegalArgumentException.class, () -> new StepLR(new SGD(p, 0.01), 0, 0.1));
         assertThrows(IllegalArgumentException.class, () -> new StepLR(null, 3, 0.1));
         assertThrows(IllegalArgumentException.class, () -> new StepLR(new SGD(p, 0.01), 3, -0.5));

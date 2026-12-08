@@ -84,7 +84,7 @@ public class Adam extends Optimizer {
                 double slope = g[i];
                 if (weightDecay != 0.0) {  // skipped at 0, as in PyTorch
                     if (decoupled()) {
-                        weight *= 1.0 - lr * weightDecay;  // PyTorch's form: an infinite weight stays infinite
+                        weight *= 1.0 - lr * weightDecay;  // PyTorch's form, to the letter
                     } else {
                         slope += weightDecay * weight;
                     }

@@ -190,7 +190,8 @@ public final class Json {
             throw wrong("a number too big to hold");
         }
         at = number.end();
-        if (number.group(2) == null && number.group(3) == null) {  // no point, no exponent: a whole number
+        if (number.group(2) == null && number.group(3) == null && !number.group().equals("-0")) {
+            // no point, no exponent: a whole number (-0 is not one: it is the decimal number "minus zero")
             try {
                 return Long.valueOf(number.group());
             } catch (NumberFormatException tooBig) {
