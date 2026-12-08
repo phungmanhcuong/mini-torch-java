@@ -5,4 +5,6 @@ cd "$(dirname "$0")" || exit 1
 [ -d target/classes ] || mvn -q -DskipTests compile || exit 1
 example="${1:-Digits}"
 [ $# -gt 0 ] && shift
-exec java --add-modules jdk.incubator.vector -cp target/classes "minitorch.examples.$example" "$@"
+# The two -XX switches make matrix products about 10% faster (docs/benchmarks.md, "Java switches that matter").
+exec java -XX:ObjectAlignmentInBytes=16 -XX:LoopUnrollLimit=400 --add-modules jdk.incubator.vector \
+     -cp target/classes "minitorch.examples.$example" "$@"

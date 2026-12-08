@@ -1,0 +1,46 @@
+{"machine": {"name": "desk-2026-12-08-v4", "system": "Linux aarch64", "cpu": "Neoverse-N1", "cores": 8, "java": "openjdk version \"17.0.21.1\" 2026-11-17 LTS", "torch": "2.15.0+cpu", "torch_threads_default": 8, "commit": "fe63a9e", "note": "mini-torch-java ran with -XX:ObjectAlignmentInBytes=16 -XX:LoopUnrollLimit=400; small-llm-json-cpu (Java) is the run without them from desk-2026-12-08-v3 (with them it is slower: see old_engine_with_switches)", "old_engine_with_switches": [{"engine": "small-llm-json-cpu (Java)", "case": "matmul_512", "threads": 1, "runs": [0.019610653, 0.019624103, 0.019939712, 0.019681524, 0.020151802]}, {"engine": "small-llm-json-cpu (Java)", "case": "matmul_2048x576", "threads": 1, "runs": [0.10010015, 0.100942358, 0.099708151, 0.099484947, 0.099550527]}, {"engine": "small-llm-json-cpu (Java)", "case": "linear_forward_backward", "threads": 1, "runs": [0.22184247, 0.21960283, 0.220869223, 0.214329008, 0.212654917]}, {"engine": "small-llm-json-cpu (Java)", "case": "matmul_512", "threads": 8, "runs": [0.003992088, 0.003236845, 0.003615996, 0.003395925, 0.003390004]}, {"engine": "small-llm-json-cpu (Java)", "case": "matmul_2048x576", "threads": 8, "runs": [0.014630023, 0.014399323, 0.014887874, 0.014910233, 0.014348368]}, {"engine": "small-llm-json-cpu (Java)", "case": "linear_forward_backward", "threads": 8, "runs": [0.042841122, 0.039140594, 0.04033524, 0.039480864, 0.039122322]}]}}
+{"engine": "mini-torch-java", "case": "matmul_512", "threads": 1, "runs": [0.010962451, 0.010886888, 0.009152543, 0.008947083, 0.008877239]}
+{"engine": "mini-torch-java", "case": "matmul_2048x576", "threads": 1, "runs": [0.044091842, 0.043969018, 0.043861603, 0.043235074, 0.043808944]}
+{"engine": "mini-torch-java", "case": "linear_forward_backward", "threads": 1, "runs": [0.092153939, 0.092912333, 0.092718615, 0.092850925, 0.091633898]}
+{"engine": "mini-torch-java", "case": "conv2d_forward_backward", "threads": 1, "runs": [0.04008712, 0.039636901, 0.040198884, 0.040754921, 0.041332438]}
+{"engine": "mini-torch-java", "case": "softmax_forward_backward", "threads": 1, "runs": [0.001352537, 0.001321795, 0.001273737, 0.001286014, 0.001300389]}
+{"engine": "mini-torch-java", "case": "cross_entropy_forward_backward", "threads": 1, "runs": [0.001729939, 0.001731258, 0.001727513, 0.001724459, 0.001721764]}
+{"engine": "mini-torch-java", "case": "layer_norm_forward_backward", "threads": 1, "runs": [0.001120094, 0.001122482, 0.001134206, 0.001271977, 0.00113746]}
+{"engine": "mini-torch-java", "case": "digits_training_step", "threads": 1, "runs": [0.002123171, 0.001858998, 0.002095699, 0.002834019, 0.001870873]}
+{"engine": "mini-torch-java", "case": "digits_training_225_steps", "threads": 1, "runs": [0.475605887, 0.422984593, 0.44635136, 0.406226368, 0.416293734]}
+{"engine": "PyTorch", "case": "matmul_512", "threads": 1, "runs": [0.007503713, 0.007486382, 0.007483674, 0.007480533, 0.007489468]}
+{"engine": "PyTorch", "case": "matmul_2048x576", "threads": 1, "runs": [0.036908766, 0.036893788, 0.036857963, 0.036768338, 0.036709325]}
+{"engine": "PyTorch", "case": "linear_forward_backward", "threads": 1, "runs": [0.080732717, 0.080565034, 0.080288341, 0.08046647, 0.080774032]}
+{"engine": "PyTorch", "case": "conv2d_forward_backward", "threads": 1, "runs": [0.043645163, 0.043594201, 0.043590125, 0.043598744, 0.043629223]}
+{"engine": "PyTorch", "case": "softmax_forward_backward", "threads": 1, "runs": [0.001833216, 0.001820132, 0.001844227, 0.001875361, 0.001864796]}
+{"engine": "PyTorch", "case": "cross_entropy_forward_backward", "threads": 1, "runs": [0.002608978, 0.00259088, 0.002598611, 0.00261471, 0.002629623]}
+{"engine": "PyTorch", "case": "layer_norm_forward_backward", "threads": 1, "runs": [0.001229824, 0.001244964, 0.001228814, 0.001228806, 0.001235357]}
+{"engine": "PyTorch", "case": "digits_training_step", "threads": 1, "runs": [0.003786943, 0.003698773, 0.003760359, 0.003720335, 0.003746046]}
+{"engine": "PyTorch", "case": "digits_training_225_steps", "threads": 1, "runs": [0.8451324, 0.851346311, 0.857695884, 0.880255362, 0.863995394]}
+{"engine": "mini-torch-java", "case": "matmul_512", "threads": 8, "runs": [0.001891922, 0.001689868, 0.001702265, 0.001648809, 0.001680735]}
+{"engine": "mini-torch-java", "case": "matmul_2048x576", "threads": 8, "runs": [0.007754637, 0.007196206, 0.007633653, 0.007147329, 0.006699641]}
+{"engine": "mini-torch-java", "case": "linear_forward_backward", "threads": 8, "runs": [0.013177206, 0.013604397, 0.013443352, 0.013343933, 0.012747904]}
+{"engine": "mini-torch-java", "case": "conv2d_forward_backward", "threads": 8, "runs": [0.007760768, 0.007478772, 0.007448833, 0.008465273, 0.00738887]}
+{"engine": "mini-torch-java", "case": "softmax_forward_backward", "threads": 8, "runs": [0.000539547, 0.000430603, 0.000435697, 0.000447267, 0.00047899]}
+{"engine": "mini-torch-java", "case": "cross_entropy_forward_backward", "threads": 8, "runs": [0.000232213, 0.000237577, 0.000239642, 0.000310475, 0.000215016]}
+{"engine": "mini-torch-java", "case": "layer_norm_forward_backward", "threads": 8, "runs": [0.000411445, 0.000375448, 0.000396545, 0.000392032, 0.00036621]}
+{"engine": "mini-torch-java", "case": "digits_training_step", "threads": 8, "runs": [0.001068907, 0.001084953, 0.001234167, 0.001280893, 0.001328078]}
+{"engine": "mini-torch-java", "case": "digits_training_225_steps", "threads": 8, "runs": [0.279516569, 0.250073182, 0.262710571, 0.26841563, 0.249747875]}
+{"engine": "PyTorch", "case": "matmul_512", "threads": 8, "runs": [0.001510696, 0.001416714, 0.001532868, 0.001482138, 0.001568963]}
+{"engine": "PyTorch", "case": "matmul_2048x576", "threads": 8, "runs": [0.006774403, 0.005676984, 0.004950249, 0.005221235, 0.006069804]}
+{"engine": "PyTorch", "case": "linear_forward_backward", "threads": 8, "runs": [0.011934681, 0.01276982, 0.013973811, 0.011317003, 0.0108932]}
+{"engine": "PyTorch", "case": "conv2d_forward_backward", "threads": 8, "runs": [0.015754335, 0.015317611, 0.01517883, 0.015232087, 0.015358853]}
+{"engine": "PyTorch", "case": "softmax_forward_backward", "threads": 8, "runs": [0.00311354, 0.003021367, 0.002975476, 0.002997734, 0.003120753]}
+{"engine": "PyTorch", "case": "cross_entropy_forward_backward", "threads": 8, "runs": [0.000445754, 0.000434868, 0.000612197, 0.000496464, 0.000460078]}
+{"engine": "PyTorch", "case": "layer_norm_forward_backward", "threads": 8, "runs": [0.000527684, 0.000962775, 0.000460515, 0.000514212, 0.000645799]}
+{"engine": "PyTorch", "case": "digits_training_step", "threads": 8, "runs": [0.006714491, 0.009390068, 0.005335355, 0.005392984, 0.005031496]}
+{"engine": "PyTorch", "case": "digits_training_225_steps", "threads": 8, "runs": [1.481055492, 1.473693212, 1.252813869, 1.285694124, 0.84728979]}
+{"engine": "small-llm-json-cpu (NumPy)", "case": "smollm2_training_step", "threads": 8, "runs": [2.4538193717598915, 2.0426289094612002, 2.064567535184324, 1.8861862793564796, 2.1255125533789396, 2.0585616873577237]}
+{"engine": "PyTorch", "case": "smollm2_training_step", "threads": 8, "runs": [3.6794715635478497, 3.117732976563275, 2.100460097193718, 2.2818412967026234, 1.9022427313029766, 5.890876095741987]}
+{"engine": "mini-torch-java", "case": "smollm2_training_step", "threads": 8, "runs": [2.689, 2.466, 2.163, 1.976, 1.997, 2.093]}
+{"engine": "small-llm-json-cpu (Java)", "case": "matmul_512", "threads": 1, "runs": [0.01430249, 0.013691185, 0.01348824, 0.013453143, 0.013791977]}
+{"engine": "small-llm-json-cpu (Java)", "case": "matmul_2048x576", "threads": 1, "runs": [0.067683044, 0.070832734, 0.071515827, 0.07182085, 0.067677248]}
+{"engine": "small-llm-json-cpu (Java)", "case": "linear_forward_backward", "threads": 1, "runs": [0.158293501, 0.155135426, 0.152435843, 0.161293619, 0.160843651]}
+{"engine": "small-llm-json-cpu (Java)", "case": "matmul_512", "threads": 8, "runs": [0.002200407, 0.002036828, 0.002036885, 0.002153501, 0.002535744]}
+{"engine": "small-llm-json-cpu (Java)", "case": "matmul_2048x576", "threads": 8, "runs": [0.010119541, 0.010072243, 0.01001331, 0.009980842, 0.01003047]}
+{"engine": "small-llm-json-cpu (Java)", "case": "linear_forward_backward", "threads": 8, "runs": [0.026584744, 0.026033987, 0.023764388, 0.023652148, 0.023921284]}

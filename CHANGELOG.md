@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-08
+
+### Changed
+- `run.sh` and the benchmark start Java with two switches that make matrix products about 10% faster on ARM:
+  `-XX:ObjectAlignmentInBytes=16` (a vector never lies across two cache lines) and `-XX:LoopUnrollLimit=400` (the
+  compiler may unroll the product's inner loop). The benchmark page lists these and the ideas that were measured
+  and did not help ("What Java itself offers"), with new results: faster than PyTorch in 13 of 19 comparisons.
+
 ## [0.3.0] - 2026-12-08
 
 Speed. The same results (every test passes unchanged), several times faster: the benchmark page has the numbers

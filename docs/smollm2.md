@@ -32,7 +32,7 @@ an 8-core ARM server:
 | 6 training steps from the pretrained weights, loss of step 1 | 1.869302 here, 1.869309 in small-llm-json-cpu, 1.869285 in PyTorch |
 | Loss of step 6 | 0.125840 here, 0.125867 in small-llm-json-cpu, 0.125928 in PyTorch |
 | Biggest gap over the 6 steps | 2.2 parts in 10,000 from small-llm-json-cpu, 7.0 from PyTorch; those two are 4.8 apart from each other |
-| Seconds per training step (4 examples, 8 threads) | 2.5 here, 2.1 in small-llm-json-cpu (NumPy), 2.7 in PyTorch |
+| Seconds per training step (4 examples, 8 threads) | 2.1 here, 2.1 in small-llm-json-cpu (NumPy), 2.7 in PyTorch |
 
 The first training step is the clean comparison: all three start from the same weights. After that each program's
 rounding feeds its next step, so correct programs drift apart slowly. The check therefore asks for 1 part in

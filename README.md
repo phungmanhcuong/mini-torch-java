@@ -129,7 +129,7 @@ Every operation makes a new tensor that remembers its inputs and how to pass a g
   </picture>
 </p>
 
-<p align="center"><em>On an 8-core ARM server, against PyTorch: training the small digit model takes half the time on one core and a fifth at 8 threads; cross-entropy half the time; a training step of SmolLM2 about the same (2.5 s against 2.7 s); a large matrix product on one core 1.2 to 1.3 times as long. Bars show time relative to PyTorch (log scale; left of the line is faster). Method and numbers: <a href="docs/benchmarks.md">benchmarks</a>.</em></p>
+<p align="center"><em>On an 8-core ARM server, against PyTorch: faster in 13 of 19 comparisons. Training the small digit model takes half the time on one core and a fifth at 8 threads; a training step of SmolLM2 takes 2.1 s against 2.7 s; a large matrix product takes 1.1 to 1.3 times as long. Bars show time relative to PyTorch (log scale; left of the line is faster). Method and numbers: <a href="docs/benchmarks.md">benchmarks</a>.</em></p>
 
 ## Documentation
 
