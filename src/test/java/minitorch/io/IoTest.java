@@ -1,0 +1,146 @@
+package minitorch.io;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import minitorch.Shape;
+import minitorch.Tensor;
+import minitorch.Torch;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Weight files and the JSON reader they use. */
+class IoTest {
+    @TempDir
+    Path folder;
+
+    @Test
+    void whatIsSavedComesBackBitForBit() {
+        Map<String, Tensor> saved = new LinkedHashMap<>();
+        saved.put("layer.weight", Torch.tensor(new float[] {1.5f, -0f, Float.MIN_VALUE, Float.MAX_VALUE, 3e-7f, 6f}, 2, 3));
+        saved.put("odd \"name\" \\ here", Torch.tensor(7f));
+        saved.put("one_number", Tensor.scalar(-2.25f));
+        saved.put("empty", Torch.zeros(0, 4));
+        Path file = folder.resolve("weights.safetensors");
+        Safetensors.save(saved, file);
+        Map<String, Tensor> loaded = Safetensors.load(file);
+        assertEquals(new ArrayList<>(saved.keySet()), new ArrayList<>(loaded.keySet()));
+        saved.forEach((name, tensor) -> {
+            assertEquals(tensor.shape(), loaded.get(name).shape(), name);
+            for (int i = 0; i < tensor.numel(); i++) {
+                assertEquals(Float.floatToRawIntBits(tensor.data()[i]), Float.floatToRawIntBits(loaded.get(name).data()[i]));
+            }
+        });
+    }
+
+    @Test
+    void theNumbersStartAtAMultipleOfEightBytes() throws IOException {
+        Path file = folder.resolve("w.safetensors");
+        Safetensors.save(Map.of("abc", Torch.tensor(1f, 2f, 3f)), file);
+        byte[] bytes = Files.readAllBytes(file);
+        long header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getLong();
+        assertEquals(0, header % 8);
+        assertEquals(8 + header + 12, bytes.length);
+    }
+
+    @Test
+    void aFileWrittenByPyTorchIsRead() {
+        Map<String, Tensor> start = Safetensors.load(Path.of("expected", "digits_start.safetensors"));
+        assertEquals(Shape.of(8, 1, 3, 3), start.get("conv1.weight").shape());
+        assertEquals(Shape.of(10, 64), start.get("fc.weight").shape());
+        assertEquals(Shape.of(), start.get("bn1.num_batches_tracked").shape(), "a 64-bit whole number in the file");
+        assertEquals(0f, start.get("bn1.num_batches_tracked").item());
+        assertArrayEquals(new float[] {1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f}, start.get("bn1.running_var").data());
+    }
+
+    @Test
+    void everyNumberTypeThatIsSupportedIsRead() throws IOException {
+        ByteBuffer numbers = ByteBuffer.allocate(8 + 16 + 8 + 4).order(ByteOrder.LITTLE_ENDIAN);
+        numbers.putDouble(2.5).putLong(-3L).putLong(4L).putInt(7).putInt(-8).putFloat(1.25f);
+        String header = "{\"__metadata__\":{\"format\":\"pt\"},"
+            + "\"d\":{\"dtype\":\"F64\",\"shape\":[1],\"data_offsets\":[0,8]},"
+            + "\"l\":{\"dtype\":\"I64\",\"shape\":[2],\"data_offsets\":[8,24]},"
+            + "\"i\":{\"dtype\":\"I32\",\"shape\":[2],\"data_offsets\":[24,32]},"
+            + "\"f\":{\"dtype\":\"F32\",\"shape\":[],\"data_offsets\":[32,36]}}";
+        Map<String, Tensor> loaded = Safetensors.load(file(header, numbers.array()));
+        assertEquals(List.of("d", "l", "i", "f"), new ArrayList<>(loaded.keySet()));
+        assertArrayEquals(new float[] {2.5f}, loaded.get("d").data());
+        assertArrayEquals(new float[] {-3f, 4f}, loaded.get("l").data());
+        assertArrayEquals(new float[] {7f, -8f}, loaded.get("i").data());
+        assertEquals(1.25f, loaded.get("f").item());
+    }
+
+    @Test
+    void aWrongFileIsRefused() throws IOException {
+        byte[] four = new byte[16];
+        String good = "{\"a\":{\"dtype\":\"F32\",\"shape\":[4],\"data_offsets\":[0,16]}}";
+        assertEquals(4, Safetensors.load(file(good, four)).get("a").numel());
+        for (String header : List.of(
+                "{\"a\":{\"dtype\":\"F32\",\"shape\":[5],\"data_offsets\":[0,16]}}",    // the shape needs 20 bytes
+                "{\"a\":{\"dtype\":\"F32\",\"shape\":[4],\"data_offsets\":[4,20]}}",    // past the end of the file
+                "{\"a\":{\"dtype\":\"F32\",\"shape\":[4],\"data_offsets\":[16,0]}}",    // ends before it starts
+                "{\"a\":{\"dtype\":\"F16\",\"shape\":[8],\"data_offsets\":[0,16]}}",    // a type that is not supported
+                "{\"a\":{\"dtype\":\"F32\",\"shape\":[4.5],\"data_offsets\":[0,16]}}",  // not a whole number
+                "{\"a\":{\"dtype\":\"F32\",\"shape\":[4]}}",                            // no place
+                "{\"a\":5}",
+                "[1,2]",
+                "{\"a\":")) {
+            assertThrows(IllegalArgumentException.class, () -> Safetensors.load(file(header, four)), header);
+        }
+        Path shortFile = folder.resolve("short");
+        Files.write(shortFile, new byte[] {1, 2, 3});
+        assertThrows(IllegalArgumentException.class, () -> Safetensors.load(shortFile));
+        Path longHeader = folder.resolve("long");
+        Files.write(longHeader, ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN).putLong(1L << 40).array());
+        assertThrows(IllegalArgumentException.class, () -> Safetensors.load(longHeader));
+        assertThrows(UncheckedIOException.class, () -> Safetensors.load(folder.resolve("missing")));
+    }
+
+    private Path file(String header, byte[] numbers) throws IOException {
+        byte[] text = header.getBytes(StandardCharsets.UTF_8);
+        ByteBuffer out = ByteBuffer.allocate(8 + text.length + numbers.length).order(ByteOrder.LITTLE_ENDIAN);
+        out.putLong(text.length).put(text).put(numbers);
+        Path file = folder.resolve("made-" + Math.abs(header.hashCode()) + ".safetensors");
+        Files.write(file, out.array());
+        return file;
+    }
+
+    @Test
+    void jsonValuesAreRead() {
+        Object value = Json.parse(" {\"a\": [1, -2.5e3, true, false, null, \"x\\n\\u0041\\\"\\\\/\"], \"b\": {}, \"c\": []} ");
+        Map<?, ?> map = (Map<?, ?>) value;
+        assertEquals(List.of("a", "b", "c"), new ArrayList<>(map.keySet()));
+        List<?> a = (List<?>) map.get("a");
+        assertEquals(1.0, a.get(0));
+        assertEquals(-2500.0, a.get(1));
+        assertEquals(Boolean.TRUE, a.get(2));
+        assertEquals(Boolean.FALSE, a.get(3));
+        assertNull(a.get(4));
+        assertEquals("x\nA\"\\/", a.get(5));
+        assertEquals("\"a\\\"b\\\\c\\u000a\"", Json.quote("a\"b\\c\n"));
+        assertEquals("a\"b\\c\n", Json.parse(Json.quote("a\"b\\c\n")));
+    }
+
+    @Test
+    void textThatIsNotJsonIsRefused() {
+        for (String text : List.of("", "{", "[1,", "{\"a\" 1}", "{a: 1}", "\"open", "tru", "1 2", "[1,]", "\"\\q\"",
+                                   "\"\\u12\"", "\"\\uzzzz\"", "{\"a\":1,}", "-", "\"a\\")) {
+            assertThrows(IllegalArgumentException.class, () -> Json.parse(text), text);
+        }
+    }
+}
