@@ -177,11 +177,11 @@ public final class Safetensors {
         return new Tensor(data, tensorShape);
     }
 
+    /** A size or a place: it must be written as a whole number (4, not 4.0 or 4e0), as the format asks. */
     private static long whole(Object number) {
-        double value = (Double) number;
-        if (value != Math.rint(value) || Math.abs(value) > 9e15) {  // 9e15: above it a double skips whole numbers
-            throw new IllegalArgumentException("a whole number was expected, got " + value);
+        if (!(number instanceof Long value)) {
+            throw new IllegalArgumentException("a whole number was expected, got " + number);
         }
-        return (long) value;
+        return value;
     }
 }

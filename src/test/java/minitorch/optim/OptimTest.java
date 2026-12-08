@@ -110,8 +110,8 @@ class OptimTest {
                     }
                     params.add(param);
                 }
-                float norm = Utils.clipGradNorm(params, (Double) recorded.get("max_norm"));
-                assertEquals((Double) recorded.get("norm"), norm, 1e-5 * norm, name + ": the length before clipping");
+                float norm = Utils.clipGradNorm(params, ((Number) recorded.get("max_norm")).doubleValue());
+                assertEquals(((Number) recorded.get("norm")).doubleValue(), norm, 1e-5 * norm, name + ": the length before clipping");
                 for (int i = 0; i < params.size(); i++) {
                     if (after.get(i) == null) {
                         assertNull(params.get(i).grad());
@@ -132,7 +132,7 @@ class OptimTest {
         List<Object> lrs = Expected.list(recorded.get("lrs"));
         for (int epoch = 0; epoch < lrs.size(); epoch++) {
             schedule.step();
-            double expected = (Double) lrs.get(epoch);
+            double expected = ((Number) lrs.get(epoch)).doubleValue();
             if (Math.abs(optimizer.lr() - expected) > 1e-12 * expected) {
                 fail("after epoch " + (epoch + 1) + " the learning rate is " + optimizer.lr() + ", PyTorch gives "
                      + expected);
@@ -181,6 +181,9 @@ class OptimTest {
         assertThrows(IllegalArgumentException.class, () -> new SGD(p, 0.01).setLr(Double.NaN));
         assertThrows(IllegalArgumentException.class, () -> new SGD(List.of(), 0.01));
         assertThrows(IllegalArgumentException.class, () -> new StepLR(new SGD(p, 0.01), 0, 0.1));
+        assertThrows(IllegalArgumentException.class, () -> new StepLR(null, 3, 0.1));
+        assertThrows(IllegalArgumentException.class, () -> new StepLR(new SGD(p, 0.01), 3, -0.5));
+        assertEquals(1e-3, new SGD(p).lr(), "PyTorch's default");
     }
 
     /** Gives a weight this gradient: the loss "sum of weight * gradient" has exactly that gradient. */

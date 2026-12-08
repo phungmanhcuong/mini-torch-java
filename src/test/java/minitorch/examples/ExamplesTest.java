@@ -63,15 +63,15 @@ class ExamplesTest {
         Digits.Net net = new Digits.Net();
         Map<String, Tensor> start = Safetensors.load(Path.of("expected", "digits_start.safetensors"));
         net.loadStateDict(start);
-        Optimizer optimizer = new Adam(net.parameters(), (Double) recorded.get("lr"));
+        Optimizer optimizer = new Adam(net.parameters(), ((Number) recorded.get("lr")).doubleValue());
         List<Object> expected = Expected.list(recorded.get("losses"));
-        int epochs = ((Double) recorded.get("epochs")).intValue();
+        int epochs = ((Number) recorded.get("epochs")).intValue();
         double worst = 0;
         double worstEarly = 0;
         int step = 0;
         for (int epoch = 0; epoch < epochs; epoch++) {
             for (float loss : Digits.epoch(net, optimizer, train, null)) {
-                double wanted = (Double) expected.get(step++);
+                double wanted = ((Number) expected.get(step++)).doubleValue();
                 double off = Math.abs(loss - wanted) / wanted;
                 worst = Math.max(worst, off);
                 worstEarly = step <= 20 ? Math.max(worstEarly, off) : worstEarly;
@@ -80,7 +80,7 @@ class ExamplesTest {
         }
         assertEquals(expected.size(), step, "the number of steps");
         int right = Digits.right(net, test);
-        int expectedRight = ((Double) recorded.get("test_right")).intValue();
+        int expectedRight = ((Number) recorded.get("test_right")).intValue();
         System.out.println("digits: worst relative difference of a loss " + worst + " (first 20 steps: " + worstEarly
                            + "); test right " + right + " (PyTorch " + expectedRight + ")");
         assertTrue(Math.abs(right - expectedRight) <= 3, "test images right: " + right + ", PyTorch " + expectedRight);

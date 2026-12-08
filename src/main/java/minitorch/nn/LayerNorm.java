@@ -23,6 +23,14 @@ public class LayerNorm extends Module {
         this.eps = (float) eps;
     }
 
+    public Parameter weight() {
+        return weight;
+    }
+
+    public Parameter bias() {
+        return bias;
+    }
+
     @Override
     public Tensor forward(Tensor x) {
         if (x.dim() == 0 || x.size(-1) != weight.numel()) {

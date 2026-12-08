@@ -102,6 +102,8 @@ class IoTest {
                 "{\"a\":{\"dtype\":\"F32\",\"shape\":[100000,100000],\"data_offsets\":[0,16]}}",  // too many numbers
                 "{\"a\":{\"dtype\":\"F32\",\"shape\":[1e12],\"data_offsets\":[0,16]}}",
                 "{\"a\":{\"dtype\":\"F32\",\"shape\":[-4],\"data_offsets\":[0,16]}}",
+                "{\"a\":{\"dtype\":\"F32\",\"shape\":[4.0],\"data_offsets\":[0,16]}}",  // safetensors 0.7.0 refuses
+                "{\"a\":{\"dtype\":\"F32\",\"shape\":[4],\"data_offsets\":[0,16e0]}}",  // these two as well
                 "{\"a\":5}",
                 "[1,2]",
                 "{\"a\":")) {
@@ -162,7 +164,10 @@ class IoTest {
         Map<?, ?> map = (Map<?, ?>) value;
         assertEquals(List.of("a", "b", "c"), new ArrayList<>(map.keySet()));
         List<?> a = (List<?>) map.get("a");
-        assertEquals(1.0, a.get(0));
+        assertEquals(1L, a.get(0), "written as a whole number: a Long");
+        assertEquals(1.0, Json.parse("1.0"));
+        assertEquals(100.0, Json.parse("1e2"));
+        assertEquals(1e19, Json.parse("10000000000000000000"), "too big for a Long: a Double");
         assertEquals(-2500.0, a.get(1));
         assertEquals(Boolean.TRUE, a.get(2));
         assertEquals(Boolean.FALSE, a.get(3));

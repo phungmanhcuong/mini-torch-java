@@ -84,6 +84,14 @@ public class BatchNorm2d extends Module {
         return x.mean(0, true).mean(2, true).mean(3, true);
     }
 
+    public Parameter weight() {
+        return weight;
+    }
+
+    public Parameter bias() {
+        return bias;
+    }
+
     public Tensor runningMean() {
         return runningMean;
     }

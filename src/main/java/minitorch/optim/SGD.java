@@ -16,6 +16,11 @@ public class SGD extends Optimizer {
     private final double weightDecay;
     private final float[][] velocity;
 
+    /** PyTorch's default learning rate: 0.001. */
+    public SGD(List<Parameter> parameters) {
+        this(parameters, 1e-3);
+    }
+
     public SGD(List<Parameter> parameters, double lr) {
         this(parameters, lr, 0.0, 0.0);
     }

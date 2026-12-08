@@ -12,8 +12,9 @@ public class StepLR {
     private int epochs;
 
     public StepLR(Optimizer optimizer, int stepSize, double gamma) {
-        if (stepSize < 1) {
-            throw new IllegalArgumentException("stepSize must be at least 1");
+        if (optimizer == null || stepSize < 1 || !(gamma >= 0)) {
+            throw new IllegalArgumentException("StepLR needs an optimizer, a stepSize of at least 1 and a gamma that "
+                                               + "is not negative; got " + optimizer + ", " + stepSize + ", " + gamma);
         }
         this.optimizer = optimizer;
         this.stepSize = stepSize;

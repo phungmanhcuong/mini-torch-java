@@ -132,6 +132,10 @@ class ModuleTest {
                      Functional.conv2d(Torch.zeros(1, 1, 4, 4), Torch.zeros(2, 1, 3, 3), Torch.zeros(2)).shape());
         assertEquals(Shape.of(2, 1), Functional.linear(Torch.zeros(2, 3), Torch.zeros(1, 3)).shape());
         assertNull(new Conv2d(1, 2, 3, false).bias());
+        assertEquals(Shape.of(3), new BatchNorm2d(3).weight().shape());
+        assertEquals(Shape.of(3), new BatchNorm2d(3).bias().shape());
+        assertEquals(Shape.of(3), new LayerNorm(3).weight().shape());
+        assertEquals(Shape.of(3), new LayerNorm(3).bias().shape());
         assertEquals(Shape.of(2, 3), Functional.embedding(Torch.tensor(1f, 0f), Torch.zeros(4, 3)).shape());
     }
 

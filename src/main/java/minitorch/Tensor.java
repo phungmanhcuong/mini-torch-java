@@ -19,8 +19,9 @@ import java.util.Set;
  *
  * <ol>
  *   <li>An operation on tensors makes a new Tensor that keeps its inputs (its "parents") and a small function,
- *       {@link PassBack}. (Not when gradients are off or no input wants one; and squeeze, t and transpose hand back
- *       the tensor itself when they have nothing to change, as PyTorch's do.) Given the new tensor's gradient, it returns a gradient for each parent: the chain rule,
+ *       {@link PassBack}. (Not when gradients are off or no input wants one. And squeeze and t hand back the
+ *       tensor itself when they have nothing to change; PyTorch makes a new view object there, with the same
+ *       numbers and the same gradients.) Given the new tensor's gradient, it returns a gradient for each parent: the chain rule,
  *       written out once for each operation.</li>
  *   <li>{@code loss.backward()} visits every tensor that led to the loss, from the loss back to the weights, and adds
  *       up the gradients that reach each one. A weight's gradient ends up in {@code weight.grad()}.</li>
@@ -711,7 +712,7 @@ public class Tensor {
     /**
      * The entries given by number along one axis, in the order given (PyTorch: {@code x.index_select(dim, index)};
      * for the first axis, {@code x[index]} with numbers from 0 up). An entry picked twice gets both gradients.
-     * A negative number is refused, as index_select does.
+     * A negative number is refused, as PyTorch's index_select refuses it ("index out of range").
      */
     public Tensor indexSelect(int dim, int[] index) {
         if (dim() == 0) {  // one number: the only pick is entry 0 of axis 0 or -1, and the result is that number
