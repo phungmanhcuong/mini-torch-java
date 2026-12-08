@@ -8,8 +8,9 @@ public final class Utils {
     }
 
     /**
-     * Scales all the gradients down together when their overall length (the square root of the sum of every squared
-     * gradient number) is above {@code maxNorm}; returns the length before scaling
+     * Scales all the gradients down together, to the length {@code maxNorm}, when their overall length (the square
+     * root of the sum of every squared gradient number) is above it; returns the length before scaling. (The scale is
+     * maxNorm / (length + 0.000001), as in PyTorch, so a length within a millionth below maxNorm is touched too.)
      * (PyTorch: {@code clip_grad_norm_}). One huge gradient then cannot throw the weights far away.
      */
     public static float clipGradNorm(List<Parameter> parameters, double maxNorm) {

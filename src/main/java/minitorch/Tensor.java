@@ -32,7 +32,8 @@ import java.util.Set;
  * <p>What differs from PyTorch: numbers are always 32-bit floats, and whole numbers (token ids, class numbers) are
  * given as {@code int[]}. No operation of this class changes a tensor's numbers. Only an optimizer and the
  * weight-filling helpers do, by writing into {@link #data()}; a tensor made from a weight by reshape, flatten,
- * unsqueeze, squeeze or detach reads the same array, so it sees such a change. (transpose, t and permute copy.)
+ * unsqueeze, squeeze or detach reads the same array, so it sees such a change. (transpose, t and permute copy
+ * when they move anything.)
  */
 public class Tensor {
     /** Given a tensor's gradient, one gradient (or null) per parent. It must not change the gradient it is given. */
@@ -45,9 +46,18 @@ public class Tensor {
         float apply(float x);
     }
 
-    /** A number worked out from two numbers: a result from its two inputs, or a slope from an input and a result. */
+    /** A result worked out from its two inputs. */
     private interface Binary {
         float apply(float a, float b);
+    }
+
+    /**
+     * The chain rule for one number: from the gradient g that arrives and two numbers of the operation (its two
+     * inputs, or its input and its result), the gradient to pass back. Written out per operation, not as "g times a
+     * slope", so that each one can use the form that neither overflows nor turns 0 times infinity into a NaN.
+     */
+    private interface Back {
+        float apply(float g, float a, float b);
     }
 
     /** The loops along one axis: {@code outer} blocks, each of {@code along} steps, each of {@code inner} numbers. */
@@ -192,7 +202,8 @@ public class Tensor {
      * Says whether this tensor wants a gradient, and returns this same tensor (PyTorch:
      * {@code x.requires_grad_(True)}). It changes the tensor itself, not a copy. A tensor that an operation made
      * from inputs that want a gradient follows them: it cannot be switched off (use detach()), and switching it on
-     * changes nothing. A change counts for operations done after it, not for results made before.
+     * changes nothing. Switching on counts for operations done after it, not for results made before; a tensor
+     * that is switched off collects no gradient from then on.
      */
     public Tensor requiresGrad(boolean wanted) {
         if (passBack != null) {
@@ -321,11 +332,10 @@ public class Tensor {
     // ----- arithmetic on two tensors, with broadcasting: a smaller tensor is repeated along the axes it lacks
 
     /**
-     * One operation on two tensors, number by number. The slopes say how much the result changes when a (or b)
-     * changes a little; the gradient of a is the result's gradient times that slope, added up over every place where
-     * a number of a was repeated.
+     * One operation on two tensors, number by number. backA and backB give the gradient of a and of b from the
+     * result's gradient; it is then added up over every place where a number of a (or b) was repeated.
      */
-    private Tensor binary(Tensor other, Binary f, Binary slopeA, Binary slopeB) {
+    private Tensor binary(Tensor other, Binary f, Back backA, Back backB) {
         Shape out = shape.broadcast(other.shape);
         float[] a = Broadcast.expand(data, shape, out);
         float[] b = Broadcast.expand(other.data, other.shape, out);
@@ -338,41 +348,42 @@ public class Tensor {
         boolean forThis = requiresGrad;  // as they are now: the work is skipped for a side that wants no gradient
         boolean forOther = other.requiresGrad;
         return result(y, out, new Tensor[] {this, other}, g -> new float[][] {
-            forThis ? Broadcast.reduce(times(g, a, b, slopeA), out, shape) : null,
-            forOther ? Broadcast.reduce(times(g, a, b, slopeB), out, other.shape) : null});
+            forThis ? Broadcast.reduce(back(g, a, b, backA), out, shape) : null,
+            forOther ? Broadcast.reduce(back(g, a, b, backB), out, other.shape) : null});
     }
 
-    private static float[] times(float[] g, float[] a, float[] b, Binary slope) {
+    private static float[] back(float[] g, float[] a, float[] b, Back rule) {
         float[] back = new float[g.length];
         Threads.parallelFor(g.length, Threads.PIECE, (start, end) -> {
             for (int i = start; i < end; i++) {
-                back[i] = g[i] * slope.apply(a[i], b[i]);
+                back[i] = rule.apply(g[i], a[i], b[i]);
             }
         });
         return back;
     }
 
     public Tensor add(Tensor other) {
-        return binary(other, (a, b) -> a + b, (a, b) -> 1f, (a, b) -> 1f);
+        return binary(other, (a, b) -> a + b, (g, a, b) -> g, (g, a, b) -> g);
     }
 
     public Tensor sub(Tensor other) {
-        return binary(other, (a, b) -> a - b, (a, b) -> 1f, (a, b) -> -1f);
+        return binary(other, (a, b) -> a - b, (g, a, b) -> g, (g, a, b) -> -g);
     }
 
     public Tensor mul(Tensor other) {
-        return binary(other, (a, b) -> a * b, (a, b) -> b, (a, b) -> a);
+        return binary(other, (a, b) -> a * b, (g, a, b) -> g * b, (g, a, b) -> g * a);
     }
 
     public Tensor div(Tensor other) {
-        // the slope of b is -a / b / b, not -a / (b * b): b * b can overflow or round to 0 when the slope itself fits
-        return binary(other, (a, b) -> a / b, (a, b) -> 1f / b, (a, b) -> -a / b / b);
+        // For a: g / b, not g * (1 / b), and for b: a / b / b, not a / (b * b). With a very small or very big b the
+        // other forms overflow or round to 0 where the gradient itself still fits in a 32-bit number.
+        return binary(other, (a, b) -> a / b, (g, a, b) -> g / b, (g, a, b) -> -g * (a / b / b));
     }
 
     // ----- one tensor, number by number
 
-    /** y = f(x) for every number; slope(x, y) is how much y changes when x changes a little. */
-    private Tensor unary(Unary f, Binary slope) {
+    /** y = f(x) for every number; rule(g, x, y) is the gradient of x from the gradient g of y. */
+    private Tensor unary(Unary f, Back rule) {
         float[] x = data;
         float[] y = new float[x.length];
         Threads.parallelFor(y.length, Threads.PIECE, (start, end) -> {
@@ -380,33 +391,33 @@ public class Tensor {
                 y[i] = f.apply(x[i]);
             }
         });
-        return result(y, shape, new Tensor[] {this}, g -> new float[][] {times(g, x, y, slope)});
+        return result(y, shape, new Tensor[] {this}, g -> new float[][] {back(g, x, y, rule)});
     }
 
     // A plain number is taken as a double, so that a.mul(2.5) compiles, and used as a 32-bit float, as PyTorch does.
 
     public Tensor add(double number) {
         float n = (float) number;
-        return unary(x -> x + n, (x, y) -> 1f);
+        return unary(x -> x + n, (g, x, y) -> g);
     }
 
     public Tensor sub(double number) {
         float n = (float) number;
-        return unary(x -> x - n, (x, y) -> 1f);
+        return unary(x -> x - n, (g, x, y) -> g);
     }
 
     public Tensor mul(double number) {
         float n = (float) number;
-        return unary(x -> x * n, (x, y) -> n);
+        return unary(x -> x * n, (g, x, y) -> g * n);
     }
 
     public Tensor div(double number) {
         float n = (float) number;
-        return unary(x -> x / n, (x, y) -> 1f / n);
+        return unary(x -> x / n, (g, x, y) -> g / n);
     }
 
     public Tensor neg() {
-        return unary(x -> -x, (x, y) -> -1f);
+        return unary(x -> -x, (g, x, y) -> -g);
     }
 
     /** x to the power p. The slope is p times x to the power p - 1; for p = 0 it is 0 everywhere, as in PyTorch. */
@@ -417,25 +428,25 @@ public class Tensor {
             Arrays.fill(ones, 1f);
             return result(ones, shape, new Tensor[] {this}, g -> new float[][] {new float[g.length]});
         }
-        return unary(x -> (float) Math.pow(x, p), (x, y) -> p == 0f ? 0f : p * (float) Math.pow(x, p - 1.0));
+        return unary(x -> (float) Math.pow(x, p), (g, x, y) -> g * (p * (float) Math.pow(x, p - 1.0)));
     }
 
     public Tensor exp() {
-        return unary(x -> (float) Math.exp(x), (x, y) -> y);
+        return unary(x -> (float) Math.exp(x), (g, x, y) -> g * y);
     }
 
     /** The natural logarithm. */
     public Tensor log() {
-        return unary(x -> (float) Math.log(x), (x, y) -> 1f / x);
+        return unary(x -> (float) Math.log(x), (g, x, y) -> g / x);
     }
 
     public Tensor sqrt() {
-        return unary(x -> (float) Math.sqrt(x), (x, y) -> 0.5f / y);
+        return unary(x -> (float) Math.sqrt(x), (g, x, y) -> g / (2f * y));
     }
 
     /** The size of each number without its sign. The slope at 0 is 0, as in PyTorch. */
     public Tensor abs() {
-        return unary(Math::abs, (x, y) -> Math.signum(x));
+        return unary(Math::abs, (g, x, y) -> g * Math.signum(x));
     }
 
     /**
@@ -459,12 +470,12 @@ public class Tensor {
     }
 
     public Tensor tanh() {
-        return unary(x -> (float) Math.tanh(x), (x, y) -> 1f - y * y);
+        return unary(x -> (float) Math.tanh(x), (g, x, y) -> g * (1f - y * y));
     }
 
     /** 1 / (1 + e^-x): any number becomes a number between 0 and 1. */
     public Tensor sigmoid() {
-        return unary(x -> (float) (1.0 / (1.0 + Math.exp(-x))), (x, y) -> y * (1f - y));
+        return unary(x -> (float) (1.0 / (1.0 + Math.exp(-x))), (g, x, y) -> g * (y * (1f - y)));
     }
 
     // ----- the matrix product
@@ -593,10 +604,8 @@ public class Tensor {
         }
         int start = shape.axis(startDim);
         int[] sizes = Arrays.copyOf(shape.sizesForReading(), start + 1);
-        sizes[start] = 1;
-        for (int i = start; i < dim(); i++) {
-            sizes[start] = Math.multiplyExact(sizes[start], size(i));  // refuses a size too big for an int
-        }
+        sizes[start] = Shape.of(Arrays.copyOfRange(shape.sizesForReading(), start, dim())).count();  // 0 if any is 0;
+        // a count too big for an int is refused
         return reshape(sizes);
     }
 
@@ -720,7 +729,7 @@ public class Tensor {
             if (index.length != 1 || index[0] != 0) {
                 throw new IndexOutOfBoundsException("one number has only the entry 0");
             }
-            return reshape(shape);
+            return result(data.clone(), shape, new Tensor[] {this}, g -> new float[][] {g});  // a copy, as always here
         }
         Axis axis = axisOf(shape, shape.axis(dim));
         for (int at : index) {

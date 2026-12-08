@@ -139,7 +139,7 @@ public final class Json {
             }
             char c = text.charAt(at++);
             if (c == '"') {
-                for (int i = 0; i < out.length(); i++) {  // \ud83d must be followed by its other half, as JSON asks
+                for (int i = 0; i < out.length(); i++) {  // \ud83d must be followed by its other half: proper text, which safetensors asks for
                     boolean high = Character.isHighSurrogate(out.charAt(i));
                     if (high && i + 1 < out.length() && Character.isLowSurrogate(out.charAt(i + 1))) {
                         i++;

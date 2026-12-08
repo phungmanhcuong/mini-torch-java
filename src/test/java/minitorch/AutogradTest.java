@@ -212,6 +212,32 @@ class AutogradTest {
             assertEquals(-1.0 / size, b.grad().item(), 1e-5 / size);
         }
         assertThrows(ArithmeticException.class, () -> Torch.zeros(0, 65536, 65536).flatten(1));
+        assertEquals(Shape.of(0), Torch.zeros(100_000, 100_000, 0).flatten(0).shape(), "PyTorch 2.10: (0)");
+    }
+
+    /**
+     * PyTorch 2.10, at x = 1e-39 (so small that 1 / x does not fit in 32 bits): log with the gradient 0 arriving
+     * gives 0, with 1e-39 arriving gives 1; dividing 1 by 1e-39 with 1e-39 arriving gives 1.
+     */
+    @Test
+    void gradientsAreDividedNotMultipliedByAnOverflowingInverse() {
+        float tiny = 1e-39f;
+        Tensor x = leaf(tiny);
+        x.log().backward(Torch.tensor(0f));
+        assertArrayEquals(new float[] {0f}, x.grad().data());
+        x.zeroGrad();
+        x.log().backward(Torch.tensor(tiny));
+        assertEquals(1f, x.grad().item(), 1e-5f);
+        Tensor a = leaf(1f);
+        a.div(Torch.tensor(tiny)).backward(Torch.tensor(tiny));
+        assertEquals(1f, a.grad().item(), 1e-5f);
+        Tensor b = leaf(1f);
+        b.div(tiny).backward(Torch.tensor(tiny));
+        assertEquals(1f, b.grad().item(), 1e-5f);
+        Tensor one = Tensor.scalar(1f);
+        Tensor picked = one.indexSelect(0, new int[] {0});
+        one.data()[0] = 9f;
+        assertEquals(1f, picked.item(), "indexSelect copies, also for one number");
     }
 
     /** PyTorch 2.10: relu at -1 and x**0 give the gradient 0 even when an infinite gradient arrives. */
