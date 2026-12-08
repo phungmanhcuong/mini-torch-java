@@ -42,13 +42,18 @@ public final class SmolLmCheck {
     public static void main(String[] args) {
         int threads = Integer.parseInt(args[3]);
         Threads.use(threads);
-        Map<String, Object> reference = map(Json.parse(read(Path.of(args[2]))));
-        boolean good = sameScoresAndText(load(Path.of(args[0])), reference);
-        good &= sameTraining(load(Path.of(args[1])), reference, threads);
-        System.out.println(good ? "SMOLLM CHECK PASSED" : "SMOLLM CHECK FAILED");
-        if (!good) {
+        if (!run(Path.of(args[0]), Path.of(args[1]), Path.of(args[2]), threads)) {
             System.exit(1);
         }
+    }
+
+    /** Both checks; prints a line for each message and step, then the verdict. True when everything matched. */
+    static boolean run(Path trained, Path pretrained, Path referenceFile, int threads) {
+        Map<String, Object> reference = map(Json.parse(read(referenceFile)));
+        boolean good = sameScoresAndText(load(trained), reference);
+        good &= sameTraining(load(pretrained), reference, threads);
+        System.out.println(good ? "SMOLLM CHECK PASSED" : "SMOLLM CHECK FAILED");
+        return good;
     }
 
     /** The model of a folder with config.json and model.safetensors. Every weight name must fit. */

@@ -2,8 +2,13 @@ package minitorch.examples;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -12,11 +17,13 @@ import java.util.Map;
 import minitorch.Expected;
 import minitorch.Tensor;
 import minitorch.io.Json;
+import minitorch.io.Safetensors;
 import minitorch.nn.Parameter;
 import minitorch.nn.Utils;
 import minitorch.optim.AdamW;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The language model of example 4 against the same model in real PyTorch (tools/smollm_torch.py tiny): a tiny one
@@ -98,6 +105,58 @@ class SmolLmTest {
         assertArrayEquals(written, net.write(Expected.ints(recorded.get("prompt")), written.length, -1));
         int[] untilEnd = net.write(Expected.ints(recorded.get("prompt")), written.length, written[1]);
         assertEquals(written[1], untilEnd[untilEnd.length - 1], "writing stops after the end token");
+    }
+
+    /**
+     * The check program for the real model, run on the tiny one: a model folder and a reference file are written
+     * from the PyTorch values, and the check must pass; with one loss or one score changed, it must fail.
+     */
+    @Test
+    void theCheckProgramPassesOnPyTorchsValuesAndFailsOnChangedOnes(@TempDir Path folder) throws IOException {
+        Map<String, Object> c = Expected.map(recorded.get("config"));
+        Files.writeString(folder.resolve("config.json"), "{\"vocab_size\":" + whole(c, "vocab_size")
+            + ",\"hidden_size\":" + whole(c, "hidden_size") + ",\"intermediate_size\":" + whole(c, "intermediate_size")
+            + ",\"num_hidden_layers\":" + whole(c, "layers") + ",\"num_attention_heads\":" + whole(c, "heads")
+            + ",\"num_key_value_heads\":" + whole(c, "kv_heads") + ",\"rms_norm_eps\":" + c.get("rms_norm_eps")
+            + ",\"rope_theta\":" + c.get("rope_theta") + "}");
+        Safetensors.save(net().stateDict(), folder.resolve("model.safetensors"));
+        assertEquals(net().config(), SmolLm.Config.read(folder.resolve("config.json")), "head_dim follows from the sizes");
+
+        int[] prompt = Expected.ints(recorded.get("prompt"));
+        Tensor scores = Expected.tensor(recorded.get("scores"));
+        int vocab = scores.size(2);
+        float[] last = java.util.Arrays.copyOfRange(scores.data(), (prompt.length - 1) * vocab, prompt.length * vocab);
+        List<Integer> best = new ArrayList<>();
+        for (int i = 0; i < vocab; i++) {
+            best.add(i);
+        }
+        best.sort((a, b) -> Float.compare(last[b], last[a]));
+        StringBuilder topIds = new StringBuilder();
+        StringBuilder topScores = new StringBuilder();
+        for (int i = 0; i < 8; i++) {
+            topIds.append(i == 0 ? "" : ",").append(best.get(i));
+            topScores.append(i == 0 ? "" : ",").append(last[best.get(i)]);
+        }
+        String batch = "{\"rows\":" + rows + ",\"length\":" + length + ",\"ids\":" + java.util.Arrays.toString(ids)
+            + ",\"labels\":" + java.util.Arrays.toString(labels) + "}";
+        List<Object> losses = Expected.list(recorded.get("losses"));
+        String reference = "{\"lr\":0.01,\"new_tokens\":5,\"end_id\":-1,\"prompts\":[" + java.util.Arrays.toString(prompt)
+            + "],\"top\":[{\"ids\":[" + topIds + "],\"old\":[" + topScores + "],\"torch\":[" + topScores + "]}],\"written\":["
+            + java.util.Arrays.toString(Expected.ints(recorded.get("written"))) + "],\"batches\":[" + batch + "," + batch
+            + "," + batch + "," + batch + "],\"old_losses\":" + losses + ",\"torch_losses\":" + losses + "}";
+        Path good = folder.resolve("reference.json");
+        Files.writeString(good, reference);
+        assertTrue(SmolLmCheck.run(folder, folder, good, 2));
+
+        Path wrongLoss = folder.resolve("wrong-loss.json");
+        Files.writeString(wrongLoss, reference.replace("\"old_losses\":[", "\"old_losses\":[1"));  // 17.6 becomes 117.6
+        assertFalse(SmolLmCheck.run(folder, folder, wrongLoss, 2));
+        Path wrongText = folder.resolve("wrong-text.json");
+        Files.writeString(wrongText, reference.replace("\"written\":[[", "\"written\":[[1,"));
+        assertFalse(SmolLmCheck.run(folder, folder, wrongText, 2));
+        Files.writeString(folder.resolve("config.json"), "{\"vocab_size\":37.5}");
+        assertThrows(IllegalArgumentException.class, () -> SmolLm.Config.read(folder.resolve("config.json")));
+        assertThrows(java.io.UncheckedIOException.class, () -> SmolLm.Config.read(folder.resolve("missing.json")));
     }
 
     @Test

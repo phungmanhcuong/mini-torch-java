@@ -12,7 +12,7 @@ result and the gradients to `expected/`; the Java tests run the same case and co
 | A tiny language model (the SmolLM2 design) | 1 | the scores, every gradient, 4 training steps, the tokens it writes |
 | The real SmolLM2-135M | 1 | scores, written tokens and 6 training steps, also against a third program; [SmolLM2](smollm2.md) |
 
-All 330 tests run twice: with Java's vector module, and with the plain loops that are used without it.
+All 331 tests run twice: with Java's vector module, and with the plain loops that are used without it.
 
 - A number counts as the same when it is within 1 part in 100,000 of PyTorch's, plus 1 part in 1,000,000 of the
   biggest number of its tensor: |java - pytorch| <= 0.00001 x |pytorch| + 0.000001 x max|tensor|. Two correct
