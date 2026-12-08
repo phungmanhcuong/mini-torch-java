@@ -208,6 +208,9 @@ public final class Functional {
                                                + " channels got the shape " + x.shape());
         }
         int outChannels = weight.size(0);
+        if (x.size(2) == 0 || x.size(3) == 0) {
+            throw new IllegalArgumentException("conv2d needs an image with at least one pixel; got " + x.shape());
+        }
         if (outChannels == 0 || x.size(1) == 0 || (bias != null && (bias.dim() != 1 || bias.size(0) != outChannels))) {
             throw new IllegalArgumentException("a convolution needs at least one channel in and out, and a bias with "
                                                + "one number per output channel; got the weight " + weight.shape()
@@ -294,8 +297,8 @@ public final class Functional {
      */
     public static Tensor maxPool2d(Tensor x, int kernelSize, int stride, int padding) {
         image(x, "maxPool2d");
-        if (x.size(2) == 0 || x.size(3) == 0) {
-            throw new IllegalArgumentException("maxPool2d needs an image with at least one pixel; got " + x.shape());
+        if (x.size(1) == 0 || x.size(2) == 0 || x.size(3) == 0) {
+            throw new IllegalArgumentException("maxPool2d needs at least one channel and one pixel; got " + x.shape());
         }
         if (padding * 2 > kernelSize) {
             throw new IllegalArgumentException("the padding can be at most half the kernel size, as in PyTorch");

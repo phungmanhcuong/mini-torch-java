@@ -108,6 +108,10 @@ class ModuleTest {
         holder.parameter("x", new Parameter(Torch.zeros(1)));
         assertThrows(IllegalArgumentException.class, () -> holder.buffer("x", Torch.zeros(1)));
         assertThrows(IllegalArgumentException.class, () -> holder.module("x", new ReLU()));
+        assertThrows(IllegalArgumentException.class, () -> holder.module("me", holder), "a module inside itself");
+        Sequential outer = new Sequential(holder);
+        assertThrows(IllegalArgumentException.class, () -> holder.module("loop", outer));
+        assertThrows(UnsupportedOperationException.class, () -> outer.namedChildren().get(0).setValue(null));
         holder.parameter("x", new Parameter(Torch.ones(1)));  // the same kind again: replaced
         assertEquals(1f, holder.stateDict().get("x").item());
     }
@@ -324,6 +328,10 @@ class ModuleTest {
         assertThrows(IllegalArgumentException.class, () -> new MaxPool2d(2).forward(Torch.zeros(4, 4)));
         assertThrows(IllegalArgumentException.class, () -> new MaxPool2d(2, 1, 1).forward(Torch.zeros(1, 1, 0, 2)),
                      "an image with no pixels");
+        assertThrows(IllegalArgumentException.class, () -> Functional.maxPool2d(Torch.zeros(1, 0, 4, 4), 2));
+        assertThrows(IllegalArgumentException.class,
+                     () -> Functional.conv2d(Torch.zeros(1, 1, 0, 3), Torch.ones(1, 1, 2, 2), null, 1, 1),
+                     "PyTorch 2.10 refuses an image of height 0 too");
         assertThrows(IllegalArgumentException.class, () -> new BatchNorm2d(3).forward(Torch.zeros(2, 4, 2, 2)));
         assertThrows(IllegalArgumentException.class, () -> new BatchNorm2d(3).forward(Torch.zeros(1, 3, 1, 1)),
                      "one number per channel has no spread to train on");

@@ -46,6 +46,9 @@ public abstract class Module {
     /** Registers (or replaces) a smaller part under a name, and returns it. */
     protected final <T extends Module> T registerModule(String name, T module) {
         free(name, children, module);
+        if (module != null && module.modules().contains(this)) {
+            throw new IllegalArgumentException("a module cannot hold itself, directly or through its parts");
+        }
         children.put(checked(name), module);
         return module;
     }
@@ -93,7 +96,9 @@ public abstract class Module {
 
     /** The smaller parts, in the order they were registered. */
     public List<Map.Entry<String, Module>> namedChildren() {
-        return new ArrayList<>(children.entrySet());
+        List<Map.Entry<String, Module>> copies = new ArrayList<>();
+        children.forEach((name, child) -> copies.add(Map.entry(name, child)));  // copies: changing one changes nothing
+        return copies;
     }
 
     /** This part and every part inside it, this one first. A part registered under two names is listed once. */
@@ -117,18 +122,22 @@ public abstract class Module {
     public List<Map.Entry<String, Parameter>> namedParameters() {
         Set<Parameter> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         List<Map.Entry<String, Parameter>> found = new ArrayList<>();
-        collect("", found, seen);
+        collect("", found, seen, Collections.newSetFromMap(new IdentityHashMap<>()));
         return found;
     }
 
-    private void collect(String prefix, List<Map.Entry<String, Parameter>> found, Set<Parameter> seen) {
+    private void collect(String prefix, List<Map.Entry<String, Parameter>> found, Set<Parameter> seen,
+                         Set<Module> visited) {
+        if (!visited.add(this)) {
+            return;  // a part reached a second time (under another name, or through a loop) adds nothing new
+        }
         for (Map.Entry<String, Parameter> entry : parameters.entrySet()) {
             if (seen.add(entry.getValue())) {
                 found.add(new AbstractMap.SimpleEntry<>(prefix + entry.getKey(), entry.getValue()));
             }
         }
         for (Map.Entry<String, Module> child : children.entrySet()) {
-            child.getValue().collect(prefix + child.getKey() + ".", found, seen);
+            child.getValue().collect(prefix + child.getKey() + ".", found, seen, visited);
         }
     }
 

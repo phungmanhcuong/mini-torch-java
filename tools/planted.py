@@ -7,7 +7,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "src/main/java/minitorch"
 PLANTS = [  # (what, file, the right code, the wrong code)
     ("a wrong sign in the gradient of a - b", "Tensor.java",
-     "(a, b) -> a - b, (a, b) -> 1f, (a, b) -> -1f", "(a, b) -> a - b, (a, b) -> 1f, (a, b) -> 1f"),
+     "(a, b) -> a - b, (g, a, b) -> g, (g, a, b) -> -g", "(a, b) -> a - b, (g, a, b) -> g, (g, a, b) -> g"),
     ("Adam without its start-at-0 correction", "optim/Adam.java",
      "double stepSize = lr / (1.0 - Math.pow(beta1, steps[p]));", "double stepSize = lr;"),
     ("max pooling that looks one row too low", "nn/Functional.java",
