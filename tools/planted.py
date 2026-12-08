@@ -12,7 +12,7 @@ PLANTS = [  # (what, file, the right code, the wrong code)
      "        }, AS_IT_IS, (g, a, b, back, start, end) -> {\n            for (int i = start; i < end; i++) {\n"
      "                back[i] = g[i];"),
     ("Adam without its start-at-0 correction", "optim/Adam.java",
-     "double stepSize = lr / (1.0 - Math.pow(beta1, steps[p]));", "double stepSize = lr;"),
+     "double stepSize = lr / (1.0 - Math.pow(beta1, step));", "double stepSize = lr;"),
     ("max pooling that looks one row too low", "nn/Functional.java",
      "int y = oy * stride - padding + i;", "int y = oy * stride - padding + i + 1;"),
     ("BatchNorm that ignores eval()", "nn/BatchNorm2d.java",

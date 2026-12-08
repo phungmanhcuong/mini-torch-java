@@ -11,6 +11,11 @@ public final class Rows {
     private Rows() {
     }
 
+    /** Whether the loops run with Java's vector module (started with --add-modules jdk.incubator.vector). */
+    public static boolean vectors() {
+        return Matrix.VECTORS;
+    }
+
     /** The biggest number (minus infinity for an empty row; NaN if there is a NaN). */
     public static float max(float[] x, int at, int n) {
         if (Matrix.VECTORS) {

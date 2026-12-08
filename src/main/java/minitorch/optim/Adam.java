@@ -78,27 +78,22 @@ public class Adam extends Optimizer {
                 v[p] = new float[w.length];
             }
             steps[p]++;  // counted per weight: a weight that sat out a step is not corrected as if it had taken it
-            double stepSize = lr / (1.0 - Math.pow(beta1, steps[p]));
-            double vScale = Math.sqrt(1.0 - Math.pow(beta2, steps[p]));
+            AdamLoop loop = loop(steps[p]);
             float[] mean = m[p];
             float[] meanOfSquares = v[p];
             // Every weight is updated on its own, so the weights are shared out between the threads.
-            Threads.parallelFor(w.length, Threads.PIECE, (start, end) -> {
-                for (int i = start; i < end; i++) {
-                    double weight = w[i];
-                    double slope = g[i];
-                    if (weightDecay != 0.0) {  // skipped at 0, as in PyTorch
-                        if (decoupled()) {
-                            weight *= 1.0 - lr * weightDecay;  // PyTorch's form, to the letter
-                        } else {
-                            slope += weightDecay * weight;
-                        }
-                    }
-                    mean[i] = (float) (beta1 * mean[i] + (1.0 - beta1) * slope);
-                    meanOfSquares[i] = (float) (beta2 * meanOfSquares[i] + (1.0 - beta2) * slope * slope);
-                    w[i] = (float) (weight - stepSize * mean[i] / (Math.sqrt(meanOfSquares[i]) / vScale + eps));
-                }
-            });
+            Threads.parallelFor(w.length, Threads.PIECE, (start, end) -> loop.run(w, g, mean, meanOfSquares, start, end));
         }
+    }
+
+    /** This step's numbers for the loop, in 32-bit floats; the bias corrections are folded into size and eps. */
+    private AdamLoop loop(int step) {
+        double stepSize = lr / (1.0 - Math.pow(beta1, step));
+        double vScale = Math.sqrt(1.0 - Math.pow(beta2, step));
+        boolean decays = weightDecay != 0.0;  // skipped at 0, as in PyTorch
+        float decay = decays && !decoupled() ? (float) weightDecay : 0f;
+        float keep = decays && decoupled() ? (float) (1.0 - lr * weightDecay) : 1f;  // PyTorch's form, to the letter
+        return new AdamLoop(decay, keep, (float) beta1, (float) (1.0 - beta1), (float) beta2, (float) (1.0 - beta2),
+                            (float) (stepSize * vScale), (float) (eps * vScale));
     }
 }
