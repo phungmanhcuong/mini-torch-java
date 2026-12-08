@@ -31,11 +31,16 @@ public final class Matrix {
 
     /** The whole array as a (rows x columns) table. */
     public Matrix(float[] data, int rows, int columns) {
-        this(data, 0, rows, columns, false);
-        if ((long) rows * columns != data.length) {
+        this(whole(data, rows, columns), 0, rows, columns, false);
+    }
+
+    /** The array, if it holds exactly a (rows x columns) table. */
+    private static float[] whole(float[] data, int rows, int columns) {
+        if (rows < 0 || columns < 0 || (long) rows * columns != data.length) {
             throw new IllegalArgumentException("a " + rows + " x " + columns + " matrix does not hold " + data.length
                                                + " numbers");
         }
+        return data;
     }
 
     private Matrix(float[] data, int from, int rows, int columns, boolean turned) {
