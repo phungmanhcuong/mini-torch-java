@@ -156,7 +156,7 @@ def load(folder):
     net = Net(c)
     state = {k: v.to(torch.float32) for k, v in load_file(str(pathlib.Path(folder) / "model.safetensors")).items()}
     net.load_state_dict(state)
-    return net
+    return net.eval()  # test mode until training starts; this model has no layer that differs, but say it anyway
 
 
 def full(trained, pretrained, reference, threads):
@@ -176,7 +176,7 @@ def full(trained, pretrained, reference, threads):
                 if int(nxt) == ref["end_id"]:
                     break
             ref["torch_written"].append(text[len(prompt):].tolist())
-    net = load(pretrained)
+    net = load(pretrained).train()
     optimizer = torch.optim.AdamW(net.parameters(), lr=ref["lr"], betas=(0.9, 0.95), weight_decay=0.0)
     ref["torch_losses"], seconds = [], []
     for batch in ref["batches"]:
