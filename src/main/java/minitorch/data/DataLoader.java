@@ -26,9 +26,18 @@ public class DataLoader implements Iterable<Tensor[]> {
     private final int batchSize;
     private final boolean shuffle;
 
+    /** In the dataset's own order, without shuffling. */
+    public DataLoader(Dataset dataset, int batchSize) {
+        this(dataset, batchSize, false);
+    }
+
     public DataLoader(Dataset dataset, int batchSize, boolean shuffle) {
         if (batchSize < 1) {
             throw new IllegalArgumentException("the batch size must be at least 1");
+        }
+        if (shuffle && dataset.size() == 0) {
+            throw new IllegalArgumentException("there is nothing to shuffle: the dataset is empty (PyTorch refuses "
+                                               + "this too)");
         }
         this.dataset = dataset;
         this.batchSize = batchSize;

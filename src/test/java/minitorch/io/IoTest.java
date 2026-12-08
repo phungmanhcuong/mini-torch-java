@@ -140,6 +140,11 @@ class IoTest {
         Files.write(notText, ByteBuffer.allocate(8 + badText.length + 4).order(ByteOrder.LITTLE_ENDIAN)
             .putLong(badText.length).put(badText).array());
         assertThrows(IllegalArgumentException.class, () -> Safetensors.load(notText));
+        assertThrows(IllegalArgumentException.class,
+                     () -> Safetensors.save(Map.of("\uD800", Torch.zeros(1)), folder.resolve("half")));
+        assertThrows(IllegalArgumentException.class, () -> Json.parse("\"\\ud800\""), "safetensors refuses it too");
+        assertThrows(IllegalArgumentException.class, () -> Json.parse("\"\\udc00\\ud800\""));
+        assertEquals("\uD83D\uDE00", Json.parse("\"\\ud83d\\ude00\""));
         Path shortFile = folder.resolve("short");
         Files.write(shortFile, new byte[] {1, 2, 3});
         assertThrows(IllegalArgumentException.class, () -> Safetensors.load(shortFile));

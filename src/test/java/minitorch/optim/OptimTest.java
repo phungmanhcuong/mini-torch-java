@@ -163,6 +163,12 @@ class OptimTest {
             optimizer.step();
             assertEquals(Float.POSITIVE_INFINITY, w.item());
         }
+        Parameter still = new Parameter(Tensor.scalar(Float.POSITIVE_INFINITY));
+        give(still, Tensor.scalar(0f));
+        new AdamW(List.of(still), 0.0).step();  // PyTorch 2.10: lr 0 with weight decay leaves inf as inf
+        assertEquals(Float.POSITIVE_INFINITY, still.item());
+        StepLR byDefault = new StepLR(new SGD(List.of(still), 1.0), 1);
+        byDefault.step();
         assertEquals(1e-3, new Adam(List.of(new Parameter(Tensor.zeros(1)))).lr());
         assertEquals(1e-3, new AdamW(List.of(new Parameter(Tensor.zeros(1)))).lr());
     }

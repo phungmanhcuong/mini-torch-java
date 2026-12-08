@@ -114,6 +114,16 @@ public final class Torch {
         generator = new Random(seed);
     }
 
+    /** Tensors joined along their first axis. */
+    public static Tensor cat(List<Tensor> tensors) {
+        return Tensor.cat(tensors, 0);
+    }
+
+    /** Tensors of one shape put side by side along a new first axis. */
+    public static Tensor stack(List<Tensor> tensors) {
+        return stack(tensors, 0);
+    }
+
     /** Tensors joined along an axis they already have. */
     public static Tensor cat(List<Tensor> tensors, int dim) {
         return Tensor.cat(tensors, dim);

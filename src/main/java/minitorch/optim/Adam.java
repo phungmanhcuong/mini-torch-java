@@ -16,8 +16,8 @@ import minitorch.nn.Parameter;
  *
  * mHat and vHat are m and v divided by (1 - beta^steps): both averages start at 0, so they are too small at first,
  * and this division makes up for it. Dividing the direction by the size is what makes the step about lr: a weight
- * with a steady gradient moves by lr, one whose gradient flips sign moves much less. Only a gradient much smaller
- * than eps gets a smaller step: about lr * gradient / eps.
+ * with a steady gradient moves by lr, one whose gradient flips sign moves much less. When every gradient of a weight
+ * is much smaller than eps, eps takes over and the step is only about lr * gradient / eps.
  *
  * <p>With weight decay, weightDecay * weight is added to the gradient first ({@link AdamW} does this differently).
  * Not supported: amsgrad.
@@ -82,9 +82,9 @@ public class Adam extends Optimizer {
             for (int i = 0; i < w.length; i++) {
                 double weight = w[i];
                 double slope = g[i];
-                if (weightDecay != 0.0) {  // skipped at 0, so that an infinite weight times 0 does not make a NaN
+                if (weightDecay != 0.0) {  // skipped at 0, as in PyTorch
                     if (decoupled()) {
-                        weight -= lr * weightDecay * weight;
+                        weight *= 1.0 - lr * weightDecay;  // PyTorch's form: an infinite weight stays infinite
                     } else {
                         slope += weightDecay * weight;
                     }

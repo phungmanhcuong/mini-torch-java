@@ -6,7 +6,7 @@ import minitorch.nn.Parameter;
 
 /**
  * Adam with weight decay done separately (PyTorch: {@code torch.optim.AdamW}): each step first shrinks the weight,
- * weight = weight - lr * weightDecay * weight, and then takes the Adam step on the plain gradient. In {@link Adam}
+ * weight = weight * (1 - lr * weightDecay), and then takes the Adam step on the plain gradient. In {@link Adam}
  * the decay is added to the gradient and so gets divided by the gradient's usual size; here it is not.
  */
 public class AdamW extends Adam {
