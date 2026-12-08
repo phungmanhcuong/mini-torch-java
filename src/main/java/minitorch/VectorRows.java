@@ -165,24 +165,6 @@ final class VectorRows {
         return sum;
     }
 
-    /** The sum of a * b * c. */
-    static double dot(float[] a, int aAt, float[] b, int bAt, float[] c, int cAt, int n) {
-        FloatVector s0 = FloatVector.zero(SPECIES);
-        FloatVector s1 = s0;
-        int i = 0;
-        for (int end = n - n % (2 * LANES); i < end; i += 2 * LANES) {
-            s0 = FloatVector.fromArray(SPECIES, a, aAt + i).mul(FloatVector.fromArray(SPECIES, b, bAt + i))
-                .fma(FloatVector.fromArray(SPECIES, c, cAt + i), s0);
-            s1 = FloatVector.fromArray(SPECIES, a, aAt + i + LANES).mul(FloatVector.fromArray(SPECIES, b, bAt + i + LANES))
-                .fma(FloatVector.fromArray(SPECIES, c, cAt + i + LANES), s1);
-        }
-        double sum = total(s0.add(s1));
-        for (; i < n; i++) {
-            sum += (double) a[aAt + i] * b[bAt + i] * c[cAt + i];
-        }
-        return sum;
-    }
-
     private static double total(FloatVector s0, FloatVector s1, FloatVector s2, FloatVector s3) {
         return total(s0.add(s1).add(s2.add(s3)));
     }
@@ -240,31 +222,14 @@ final class VectorRows {
         }
     }
 
-    /** sums += x, and, if {@code products} is given, products += x * other. */
-    static void addTo(float[] x, int at, int n, float[] sums, float[] other, float[] products) {
+    /** sums += x, with the running sums read and written from their start. */
+    static void addTo(float[] x, int at, int n, float[] sums) {
         int i = 0;
-        if (sums != null) {
-            for (int end = n - n % LANES; i < end; i += LANES) {
-                FloatVector.fromArray(SPECIES, x, at + i).add(FloatVector.fromArray(SPECIES, sums, i)).intoArray(sums, i);
-            }
+        for (int end = n - n % LANES; i < end; i += LANES) {
+            FloatVector.fromArray(SPECIES, x, at + i).add(FloatVector.fromArray(SPECIES, sums, i)).intoArray(sums, i);
         }
-        int done = i;
-        if (products != null) {
-            for (i = 0; i < n - n % LANES; i += LANES) {
-                FloatVector.fromArray(SPECIES, x, at + i)
-                    .fma(FloatVector.fromArray(SPECIES, other, at + i), FloatVector.fromArray(SPECIES, products, i))
-                    .intoArray(products, i);
-            }
-            done = i;
-        }
-        i = done;
         for (; i < n; i++) {
-            if (sums != null) {
-                sums[i] += x[at + i];
-            }
-            if (products != null) {
-                products[i] += x[at + i] * other[at + i];
-            }
+            sums[i] += x[at + i];
         }
     }
 

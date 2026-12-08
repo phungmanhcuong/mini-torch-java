@@ -98,18 +98,6 @@ public final class Rows {
         return sum;
     }
 
-    /** The sum of a * b * c. */
-    public static double dot(float[] a, int aAt, float[] b, int bAt, float[] c, int cAt, int n) {
-        if (Matrix.VECTORS) {
-            return VectorRows.dot(a, aAt, b, bAt, c, cAt, n);
-        }
-        double sum = 0;
-        for (int i = 0; i < n; i++) {
-            sum += (double) a[aAt + i] * b[bAt + i] * c[cAt + i];
-        }
-        return sum;
-    }
-
     /** y = (x - shift) * scale. */
     public static void shiftScale(float[] x, int at, int n, float shift, float scale, float[] y, int yAt) {
         if (Matrix.VECTORS) {
@@ -147,22 +135,14 @@ public final class Rows {
         }
     }
 
-    /**
-     * Adds one row to running sums that start at place 0: sums += x and products += x * other (other is read from
-     * {@code at} too). Either target may be null and is then left out.
-     */
-    public static void addTo(float[] x, int at, int n, float[] sums, float[] other, float[] products) {
+    /** Adds one row to running sums that start at place 0: sums += x. */
+    public static void addTo(float[] x, int at, int n, float[] sums) {
         if (Matrix.VECTORS) {
-            VectorRows.addTo(x, at, n, sums, other, products);
+            VectorRows.addTo(x, at, n, sums);
             return;
         }
         for (int i = 0; i < n; i++) {
-            if (sums != null) {
-                sums[i] += x[at + i];
-            }
-            if (products != null) {
-                products[i] += x[at + i] * other[at + i];
-            }
+            sums[i] += x[at + i];
         }
     }
 

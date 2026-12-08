@@ -96,7 +96,7 @@ public final class Functional {
             for (int group = start; group < end; group++) {
                 float[] sums = new float[size];
                 for (int r = group * perGroup; r < Math.min(rows, (group + 1) * perGroup); r++) {
-                    Rows.addTo(table, r * size, size, sums, null, null);
+                    Rows.addTo(table, r * size, size, sums);
                 }
                 partial[group] = sums;
             }
