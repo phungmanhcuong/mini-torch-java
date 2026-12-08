@@ -109,4 +109,60 @@ public final class Rows {
         }
         return sum;
     }
+
+    /** y = (x - shift) * scale. */
+    public static void shiftScale(float[] x, int at, int n, float shift, float scale, float[] y, int yAt) {
+        if (Matrix.VECTORS) {
+            VectorRows.shiftScale(x, at, n, shift, scale, y, yAt);
+            return;
+        }
+        for (int i = 0; i < n; i++) {
+            y[yAt + i] = (x[at + i] - shift) * scale;
+        }
+    }
+
+    /** y = x * w + b, with the weights w and b read from their start; b may be null (no shift). */
+    public static void scaleByWeights(float[] x, int at, int n, float[] w, float[] b, float[] y, int yAt) {
+        if (Matrix.VECTORS) {
+            VectorRows.scaleByWeights(x, at, n, w, b, y, yAt);
+            return;
+        }
+        for (int i = 0; i < n; i++) {
+            y[yAt + i] = x[at + i] * w[i] + (b == null ? 0f : b[i]);
+        }
+    }
+
+    /**
+     * One row of the gradient of a norm's input: y = scale * (g * w - a - normed * b), with g, normed and y read
+     * and written from place {@code at} and the weights w from their start.
+     */
+    public static void normGradient(float[] g, int at, int n, float[] w, float[] normed, float scale, float a, float b,
+                                    float[] y) {
+        if (Matrix.VECTORS) {
+            VectorRows.normGradient(g, at, n, w, normed, scale, a, b, y);
+            return;
+        }
+        for (int i = 0; i < n; i++) {
+            y[at + i] = scale * (g[at + i] * w[i] - a - normed[at + i] * b);
+        }
+    }
+
+    /**
+     * Adds one row to running sums that start at place 0: sums += x and products += x * other (other is read from
+     * {@code at} too). Either target may be null and is then left out.
+     */
+    public static void addTo(float[] x, int at, int n, float[] sums, float[] other, float[] products) {
+        if (Matrix.VECTORS) {
+            VectorRows.addTo(x, at, n, sums, other, products);
+            return;
+        }
+        for (int i = 0; i < n; i++) {
+            if (sums != null) {
+                sums[i] += x[at + i];
+            }
+            if (products != null) {
+                products[i] += x[at + i] * other[at + i];
+            }
+        }
+    }
 }

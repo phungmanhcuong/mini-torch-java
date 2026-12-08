@@ -13,7 +13,7 @@ package minitorch;
  * <p>{@link #times} hands the arrays to a {@link MatrixProduct}: the fast vector loops when Java has them, the plain
  * loops otherwise.
  */
-final class Matrix {
+public final class Matrix {
     /**
      * Whether the faster product ({@link VectorMatMul}) can run: Java was started with
      * {@code --add-modules jdk.incubator.vector}. Without it, the plain loops of {@link MatMul} do the work.
@@ -30,7 +30,7 @@ final class Matrix {
     private final boolean turned;  // the numbers lie column after column
 
     /** The whole array as a (rows x columns) table. */
-    Matrix(float[] data, int rows, int columns) {
+    public Matrix(float[] data, int rows, int columns) {
         this(data, 0, rows, columns, false);
         if ((long) rows * columns != data.length) {
             throw new IllegalArgumentException("a " + rows + " x " + columns + " matrix does not hold " + data.length
@@ -51,12 +51,12 @@ final class Matrix {
     }
 
     /** One (rows x columns) table inside a longer array, starting at number {@code from}. Nothing is copied. */
-    static Matrix part(float[] source, int from, int rows, int columns) {
+    public static Matrix part(float[] source, int from, int rows, int columns) {
         return new Matrix(source, from, rows, columns, false);
     }
 
     /** The matrix product A . B on all threads, as a new array, row after row: (m x k) times (k x n) gives (m x n). */
-    float[] times(Matrix other) {
+    public float[] times(Matrix other) {
         float[] product = new float[rows * other.columns];
         timesInto(other, product, 0, true);
         return product;
@@ -66,7 +66,7 @@ final class Matrix {
      * The product written into {@code target} from number {@code at}, where zeros must be; on all threads or, for
      * many small products that are themselves shared out between threads, on this thread only.
      */
-    void timesInto(Matrix other, float[] target, int at, boolean allThreads) {
+    public void timesInto(Matrix other, float[] target, int at, boolean allThreads) {
         if (columns != other.rows) {
             throw new IllegalArgumentException("cannot multiply " + this + " by " + other + ": the first one's columns "
                                                + "must match the second one's rows");
@@ -76,7 +76,7 @@ final class Matrix {
     }
 
     /** Rows become columns: (rows x columns) gives (columns x rows). The same numbers, read the other way. */
-    Matrix transpose() {
+    public Matrix transpose() {
         return new Matrix(data, from, columns, rows, !turned);
     }
 

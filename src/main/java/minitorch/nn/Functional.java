@@ -2,6 +2,7 @@ package minitorch.nn;
 
 import java.util.Arrays;
 
+import minitorch.Matrix;
 import minitorch.Rows;
 import minitorch.Shape;
 import minitorch.Tensor;
@@ -213,18 +214,8 @@ public final class Functional {
                 float mean = centered ? (float) (Rows.sum(in, at, size) / size) : 0f;
                 float inv = (float) (1.0 / Math.sqrt((float) (Rows.sumSquares(in, at, size, mean) / size) + small));
                 inverse[r] = inv;
-                for (int c = 0; c < size; c++) {
-                    normed[at + c] = (in[at + c] - mean) * inv;
-                }
-                if (b == null) {
-                    for (int c = 0; c < size; c++) {
-                        out[at + c] = normed[at + c] * w[c];
-                    }
-                } else {
-                    for (int c = 0; c < size; c++) {
-                        out[at + c] = normed[at + c] * w[c] + b[c];
-                    }
-                }
+                Rows.shiftScale(in, at, size, mean, inv, normed, at);
+                Rows.scaleByWeights(normed, at, size, w, b, out, at);
             }
         });
         Tensor[] parents = bias == null ? new Tensor[] {x, weight} : new Tensor[] {x, weight, bias};
@@ -235,10 +226,7 @@ public final class Functional {
                     int at = r * size;
                     float meanGw = centered ? (float) (Rows.dot(g, at, w, 0, size) / size) : 0f;
                     float meanGwNormed = (float) (Rows.dot(g, at, w, 0, normed, at, size) / size);
-                    float inv = inverse[r];
-                    for (int c = 0; c < size; c++) {
-                        gx[at + c] = inv * (g[at + c] * w[c] - meanGw - normed[at + c] * meanGwNormed);
-                    }
+                    Rows.normGradient(g, at, size, w, normed, inverse[r], meanGw, meanGwNormed, gx);
                 }
             });
             // The weight's and the bias's gradients are sums down the columns. The rows are cut into groups of a fixed
@@ -251,23 +239,21 @@ public final class Functional {
             Threads.parallelFor(groups, 1, (start, end) -> {
                 for (int group = start; group < end; group++) {
                     float[] sumWeight = new float[size];
-                    float[] sumBias = new float[size];
+                    float[] sumBias = b == null ? null : new float[size];
                     for (int r = group * perGroup; r < Math.min(rows, (group + 1) * perGroup); r++) {
-                        int at = r * size;
-                        for (int c = 0; c < size; c++) {
-                            sumWeight[c] += g[at + c] * normed[at + c];
-                            sumBias[c] += g[at + c];
-                        }
+                        Rows.addTo(g, r * size, size, sumBias, normed, sumWeight);
                     }
                     forWeight[group] = sumWeight;
                     forBias[group] = sumBias;
                 }
             });
             float[] gWeight = new float[size];
-            float[] gBias = new float[size];
+            float[] gBias = b == null ? null : new float[size];
             for (int group = 0; group < groups; group++) {
                 for (int c = 0; c < size; c++) {
                     gWeight[c] += forWeight[group][c];
+                }
+                for (int c = 0; b != null && c < size; c++) {
                     gBias[c] += forBias[group][c];
                 }
             }
@@ -300,8 +286,9 @@ public final class Functional {
      * weight has shape (out channels, in channels, kernel height, kernel width); bias may be null. {@code padding}
      * adds that many rows and columns of zeros on every side; {@code stride} is how far the window moves each time.
      *
-     * <p>How: the numbers under each window are laid out as one row ({@link #patches}); then all the sums are one
-     * matrix product, rows times the weights. The gradients follow from those two steps.
+     * <p>How: for each image, the numbers the window reads are laid out as a table, one row per weight of a filter
+     * and one column per place the window stops at; the filters times that table are all the sums at once, as one
+     * matrix product. (PyTorch does the same.)
      */
     public static Tensor conv2d(Tensor x, Tensor weight, Tensor bias, int stride, int padding) {
         return convolve(x, weight, bias, stride, padding);
@@ -332,78 +319,170 @@ public final class Functional {
                                                + "one number per output channel; got the weight " + weight.shape()
                                                + (bias == null ? "" : " and the bias " + bias.shape()));
         }
+        int batch = x.size(0);
+        int channels = x.size(1);
         int outHeight = outSize(x.size(2), weight.size(2), stride, padding);
         int outWidth = outSize(x.size(3), weight.size(3), stride, padding);
-        Tensor rows = patches(x, weight.size(2), weight.size(3), stride, padding);  // (batch, places, in * kh * kw)
-        Tensor sums = rows.matmulTransposed(weight.reshape(outChannels, -1));        // (batch, places, out)
-        Tensor out = sums.transpose(1, 2).reshape(x.size(0), outChannels, outHeight, outWidth);
-        return bias == null ? out : out.add(bias.reshape(1, outChannels, 1, 1));
+        int places = outHeight * outWidth;
+        int rowLength = channels * weight.size(2) * weight.size(3);
+        Windows windows = new Windows(channels, x.size(2), x.size(3), weight.size(2), weight.size(3), stride, padding,
+                                      outHeight, outWidth);
+        float[] in = x.data();
+        float[] b = bias == null ? null : bias.data();
+        // For each image, a table with one row per weight of a filter and one column per place the window stops
+        // at. The filters, a table (out, weights per filter), times that table give the image's result directly.
+        float[] columns = new float[batch * rowLength * places];
+        float[] out = new float[batch * outChannels * places];
+        Matrix filters = new Matrix(weight.data(), outChannels, rowLength);
+        images(batch, image -> {
+            windows.copy(in, image, columns, image * rowLength * places);
+            filters.timesInto(Matrix.part(columns, image * rowLength * places, rowLength, places), out,
+                              image * outChannels * places, true);
+            for (int o = 0; b != null && o < outChannels; o++) {
+                int at = (image * outChannels + o) * places;
+                for (int p = at; p < at + places; p++) {
+                    out[p] += b[o];
+                }
+            }
+        });
+        boolean forX = x.requiresGrad();
+        boolean forWeight = weight.requiresGrad();
+        Tensor[] parents = bias == null ? new Tensor[] {x, weight} : new Tensor[] {x, weight, bias};
+        return Tensor.result(out, Shape.of(batch, outChannels, outHeight, outWidth), parents, g -> {
+            float[] gx = forX ? new float[in.length] : null;
+            float[][] perImage = new float[batch][];
+            images(batch, image -> {
+                Matrix gImage = Matrix.part(g, image * outChannels * places, outChannels, places);
+                Matrix columnsOfImage = Matrix.part(columns, image * rowLength * places, rowLength, places);
+                if (forWeight) {  // gradient of the filters: the result's gradient times the windows
+                    perImage[image] = new float[outChannels * rowLength];
+                    gImage.timesInto(columnsOfImage.transpose(), perImage[image], 0, true);
+                }
+                if (forX) {  // gradient of the windows, then each pixel collects from all the windows it was in
+                    float[] gColumns = new float[rowLength * places];
+                    filters.transpose().timesInto(gImage, gColumns, 0, true);
+                    windows.addBack(gColumns, gx, image);
+                }
+            });
+            float[] gWeight = forWeight ? new float[outChannels * rowLength] : null;
+            for (int image = 0; forWeight && image < batch; image++) {  // in order: the same with any thread count
+                for (int i = 0; i < gWeight.length; i++) {
+                    gWeight[i] += perImage[image][i];
+                }
+            }
+            if (bias == null) {
+                return new float[][] {gx, gWeight};
+            }
+            float[] gBias = new float[outChannels];
+            for (int o = 0; o < outChannels; o++) {
+                double sum = 0;
+                for (int image = 0; image < batch; image++) {
+                    sum += Rows.sum(g, (image * outChannels + o) * places, places);
+                }
+                gBias[o] = (float) sum;
+            }
+            return new float[][] {gx, gWeight, gBias};
+        });
+    }
+
+    /** Something to do for one image of a batch. */
+    private interface PerImage {
+        void run(int image);
     }
 
     /**
-     * For every place the window stops at, the numbers under it as one row: channel after channel, row after row.
-     * The result has shape (batch, places, channels * kernel height * kernel width). Outside the image the numbers
-     * are 0 (the padding). Going back, each number of the image collects the gradients of all the windows it was in.
+     * Runs the work for every image: the images side by side on the threads when there are at least as many images
+     * as threads (each image's matrix product then runs on its own thread), otherwise one image after the other
+     * (each product on all threads).
      */
-    static Tensor patches(Tensor x, int kernelHeight, int kernelWidth, int stride, int padding) {
-        int batch = x.size(0);
-        int channels = x.size(1);
-        int height = x.size(2);
-        int width = x.size(3);
-        int outHeight = outSize(height, kernelHeight, stride, padding);
-        int outWidth = outSize(width, kernelWidth, stride, padding);
-        int places = outHeight * outWidth;
-        int rowLength = channels * kernelHeight * kernelWidth;
-        float[] in = x.data();
-        float[] rows = new float[batch * places * rowLength];
-        Threads.parallelFor(batch * places, Math.max(1, Threads.PIECE / rowLength), (start, end) -> {
-            for (int r = start; r < end; r++) {
-                int image = r / places;
-                int top = (r % places) / outWidth * stride - padding;
-                int left = (r % places) % outWidth * stride - padding;
-                int to = r * rowLength;
-                int first = Math.max(0, -left);  // the part of the window's width that lies inside the image
-                int last = Math.min(kernelWidth, width - left);
-                for (int c = 0; c < channels; c++) {
-                    for (int i = 0; i < kernelHeight; i++, to += kernelWidth) {
-                        int y = top + i;
-                        if (y < 0 || y >= height) {
-                            continue;
-                        }
-                        int from = ((image * channels + c) * height + y) * width + left;
-                        for (int j = first; j < last; j++) {
-                            rows[to + j] = in[from + j];
+    private static void images(int batch, PerImage work) {
+        if (batch < Threads.count()) {
+            for (int image = 0; image < batch; image++) {
+                work.run(image);
+            }
+            return;
+        }
+        Threads.parallelFor(batch, 1, (start, end) -> {
+            for (int image = start; image < end; image++) {
+                work.run(image);
+            }
+        });
+    }
+
+    /**
+     * Where the window of a convolution reads: for every weight of a filter (channel c, row i, column j of the
+     * window) and every place the window stops at, one number of the image, or 0 outside it (the padding).
+     */
+    private record Windows(int channels, int height, int width, int kernelHeight, int kernelWidth, int stride,
+                           int padding, int outHeight, int outWidth) {
+        /**
+         * The table for one image, written from {@code to}: one row per weight (channel after channel, row after
+         * row of the window), one column per place. For one weight and one row of places, the numbers lie next to
+         * each other in the image (a stride apart), so they are copied as one run.
+         */
+        void copy(float[] in, int image, float[] columns, int to) {
+            int places = outHeight * outWidth;
+            for (int c = 0; c < channels; c++) {
+                for (int i = 0; i < kernelHeight; i++) {
+                    for (int j = 0; j < kernelWidth; j++) {
+                        int row = to + ((c * kernelHeight + i) * kernelWidth + j) * places;
+                        int first = firstInside(j);
+                        int end = endInside(j);
+                        for (int oy = 0; oy < outHeight; oy++) {
+                            int y = oy * stride - padding + i;
+                            if (y < 0 || y >= height || end <= first) {
+                                continue;
+                            }
+                            int from = ((image * channels + c) * height + y) * width - padding + j;
+                            int at = row + oy * outWidth;
+                            if (stride == 1) {
+                                System.arraycopy(in, from + first, columns, at + first, end - first);
+                            } else {
+                                for (int ox = first; ox < end; ox++) {
+                                    columns[at + ox] = in[from + ox * stride];
+                                }
+                            }
                         }
                     }
                 }
             }
-        });
-        return Tensor.result(rows, Shape.of(batch, places, rowLength), new Tensor[] {x}, g -> {
-            float[] back = new float[in.length];
-            Threads.parallelFor(batch, 1, (start, end) -> {  // one image per piece: no two threads write one number
-                for (int r = start * places; r < end * places; r++) {
-                    int image = r / places;
-                    int top = (r % places) / outWidth * stride - padding;
-                    int left = (r % places) % outWidth * stride - padding;
-                    int from = r * rowLength;
-                    int first = Math.max(0, -left);
-                    int last = Math.min(kernelWidth, width - left);
-                    for (int c = 0; c < channels; c++) {
-                        for (int i = 0; i < kernelHeight; i++, from += kernelWidth) {
-                            int y = top + i;
+        }
+
+        /** The way back: every pixel of image {@code image} collects the gradients of all the windows it was in. */
+        void addBack(float[] gColumns, float[] back, int image) {
+            int places = outHeight * outWidth;
+            for (int c = 0; c < channels; c++) {
+                for (int i = 0; i < kernelHeight; i++) {
+                    for (int j = 0; j < kernelWidth; j++) {
+                        int row = ((c * kernelHeight + i) * kernelWidth + j) * places;
+                        int first = firstInside(j);
+                        int end = endInside(j);
+                        for (int oy = 0; oy < outHeight; oy++) {
+                            int y = oy * stride - padding + i;
                             if (y < 0 || y >= height) {
                                 continue;
                             }
-                            int to = ((image * channels + c) * height + y) * width + left;
-                            for (int j = first; j < last; j++) {
-                                back[to + j] += g[from + j];
+                            int to = ((image * channels + c) * height + y) * width - padding + j;
+                            int at = row + oy * outWidth;
+                            for (int ox = first; ox < end; ox++) {
+                                back[to + ox * stride] += gColumns[at + ox];
                             }
                         }
                     }
                 }
-            });
-            return new float[][] {back};
-        });
+            }
+        }
+
+        /** The first place along a row whose window column j lies inside the image. */
+        private int firstInside(int j) {
+            return padding > j ? (padding - j + stride - 1) / stride : 0;
+        }
+
+        /** One past the last place along a row whose window column j lies inside the image. */
+        private int endInside(int j) {
+            int last = width - 1 + padding - j;
+            return last < 0 ? 0 : Math.min(outWidth, last / stride + 1);
+        }
     }
 
     /** Max pooling with squares side by side: the stride is the kernel size, and there is no padding. */

@@ -55,7 +55,11 @@ final class VectorRows {
             for (i = LANES; i + LANES <= n; i += LANES) {
                 tops = tops.max(FloatVector.fromArray(SPECIES, x, at + i));
             }
-            top = tops.reduceLanes(VectorOperators.MAX);
+            float[] lanes = new float[LANES];
+            tops.intoArray(lanes, 0);
+            for (float lane : lanes) {
+                top = Math.max(top, lane);
+            }
         }
         for (; i < n; i++) {
             top = Math.max(top, x[at + i]);
@@ -73,7 +77,7 @@ final class VectorRows {
         for (; i + LANES <= n; i += LANES) {
             sums = sums.add(exp(FloatVector.fromArray(SPECIES, x, at + i).sub(shift)));
         }
-        double sum = sums.reduceLanes(VectorOperators.ADD);
+        double sum = total(sums);
         for (; i < n; i++) {
             sum += Math.exp(x[at + i] - shift);
         }
@@ -169,7 +173,7 @@ final class VectorRows {
             s1 = FloatVector.fromArray(SPECIES, a, aAt + i + LANES).mul(FloatVector.fromArray(SPECIES, b, bAt + i + LANES))
                 .fma(FloatVector.fromArray(SPECIES, c, cAt + i + LANES), s1);
         }
-        double sum = s0.add(s1).reduceLanes(VectorOperators.ADD);
+        double sum = total(s0.add(s1));
         for (; i < n; i++) {
             sum += (double) a[aAt + i] * b[bAt + i] * c[cAt + i];
         }
@@ -177,6 +181,76 @@ final class VectorRows {
     }
 
     private static double total(FloatVector s0, FloatVector s1, FloatVector s2, FloatVector s3) {
-        return s0.add(s1).add(s2.add(s3)).reduceLanes(VectorOperators.ADD);
+        return total(s0.add(s1).add(s2.add(s3)));
+    }
+
+    /** The lanes of one vector added up (written out: Java 17 does not always compile reduceLanes well). */
+    private static double total(FloatVector sums) {
+        float[] lanes = new float[LANES];
+        sums.intoArray(lanes, 0);
+        double sum = 0;
+        for (float lane : lanes) {
+            sum += lane;
+        }
+        return sum;
+    }
+
+    /** y = (x - shift) * scale. */
+    static void shiftScale(float[] x, int at, int n, float shift, float scale, float[] y, int yAt) {
+        int i = 0;
+        for (; i + LANES <= n; i += LANES) {
+            FloatVector.fromArray(SPECIES, x, at + i).sub(shift).mul(scale).intoArray(y, yAt + i);
+        }
+        for (; i < n; i++) {
+            y[yAt + i] = (x[at + i] - shift) * scale;
+        }
+    }
+
+    /** y = x * w + b, with w and b (which may be null) read from their start. */
+    static void scaleByWeights(float[] x, int at, int n, float[] w, float[] b, float[] y, int yAt) {
+        int i = 0;
+        for (; i + LANES <= n; i += LANES) {
+            FloatVector product = FloatVector.fromArray(SPECIES, x, at + i).mul(FloatVector.fromArray(SPECIES, w, i));
+            (b == null ? product : product.add(FloatVector.fromArray(SPECIES, b, i))).intoArray(y, yAt + i);
+        }
+        for (; i < n; i++) {
+            y[yAt + i] = x[at + i] * w[i] + (b == null ? 0f : b[i]);
+        }
+    }
+
+    /** y = scale * (g * w - a - normed * b): the gradient of a norm's input, one row. */
+    static void normGradient(float[] g, int at, int n, float[] w, float[] normed, float scale, float a, float b,
+                             float[] y) {
+        int i = 0;
+        for (; i + LANES <= n; i += LANES) {
+            FloatVector gw = FloatVector.fromArray(SPECIES, g, at + i).mul(FloatVector.fromArray(SPECIES, w, i));
+            gw.sub(a).sub(FloatVector.fromArray(SPECIES, normed, at + i).mul(b)).mul(scale).intoArray(y, at + i);
+        }
+        for (; i < n; i++) {
+            y[at + i] = scale * (g[at + i] * w[i] - a - normed[at + i] * b);
+        }
+    }
+
+    /** sums += x, and, if {@code products} is given, products += x * other. */
+    static void addTo(float[] x, int at, int n, float[] sums, float[] other, float[] products) {
+        int i = 0;
+        for (; i + LANES <= n; i += LANES) {
+            FloatVector value = FloatVector.fromArray(SPECIES, x, at + i);
+            if (sums != null) {
+                value.add(FloatVector.fromArray(SPECIES, sums, i)).intoArray(sums, i);
+            }
+            if (products != null) {
+                value.fma(FloatVector.fromArray(SPECIES, other, at + i), FloatVector.fromArray(SPECIES, products, i))
+                    .intoArray(products, i);
+            }
+        }
+        for (; i < n; i++) {
+            if (sums != null) {
+                sums[i] += x[at + i];
+            }
+            if (products != null) {
+                products[i] += x[at + i] * other[at + i];
+            }
+        }
     }
 }
