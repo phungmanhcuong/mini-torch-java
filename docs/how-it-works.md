@@ -47,7 +47,7 @@ gradient of `a` is `g * b` and the gradient of `b` is `g * a`. `binary` takes ca
 | [`Tensor`](../src/main/java/minitorch/Tensor.java) | `result` (what an operation hands back), `backward` and `inOrder` (the walk from the loss to the weights) |
 | [`Broadcast`](../src/main/java/minitorch/Broadcast.java) | how a small tensor is repeated to fit a bigger one, and how its gradient is added up again |
 | [`Module`](../src/main/java/minitorch/nn/Module.java) | how a model finds its weights by name |
-| [`Functional`](../src/main/java/minitorch/nn/Functional.java) | `conv2d` as "lay out the windows, then one matrix product"; cross-entropy; the norms |
+| [`Functional`](../src/main/java/minitorch/nn/Functional.java) | `conv2d` as "lay out the windows, then one matrix product per image"; cross-entropy; the norms |
 | [`Adam`](../src/main/java/minitorch/optim/Adam.java) | the update rule, with every term explained |
 | [`Safetensors`](../src/main/java/minitorch/io/Safetensors.java) | a weight file is a length, a JSON header and raw numbers |
 
@@ -56,7 +56,17 @@ gradient of `a` is `g * b` and the gradient of `b` is `g * a`. `binary` takes ca
 Almost all of a training step is matrix products. [`VectorMatMul`](../src/main/java/minitorch/VectorMatMul.java)
 uses Java's vector API and all cores; [`MatMul`](../src/main/java/minitorch/MatMul.java) is the plain-loop version
 that runs when Java is started without the vector module. Both give each number as the same sum in the same order,
-so the result does not depend on the number of threads. Measured speeds: [benchmarks](benchmarks.md).
+so the result does not depend on the number of threads.
+
+The rest of the speed is in four small classes:
+
+| Class | What it does for speed |
+|---|---|
+| [`Matrix`](../src/main/java/minitorch/Matrix.java) | reads a table inside an array without copying it, also "turned" (transposed) |
+| [`Rows`](../src/main/java/minitorch/Rows.java), [`VectorRows`](../src/main/java/minitorch/VectorRows.java) | the sums over one row that softmax, cross-entropy and the norms need, several numbers per instruction; its own e^x |
+| [`Threads`](../src/main/java/minitorch/Threads.java) | shares a loop out between cores; idle helpers stay awake for a moment, so the next loop starts at once |
+
+Measured speeds, and what each of these changed: [benchmarks](benchmarks.md).
 
 ---
 [README](../README.md) · [Getting started](getting-started.md) · [PyTorch to Java](pytorch-to-java.md) · [How it works](how-it-works.md) · [Accuracy](accuracy.md) · [Benchmarks](benchmarks.md) · [SmolLM2](smollm2.md) · [Differences](differences.md)

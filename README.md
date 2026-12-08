@@ -17,7 +17,7 @@
 
 ---
 
-mini-torch-java is a library of about 5,000 lines of Java 17 with no dependencies. It has the parts that a normal
+mini-torch-java is a library of about 6,000 lines of Java 17 with no dependencies. It has the parts that a normal
 PyTorch training program uses: tensors that find their own gradients, layers, losses, optimizers, a data loader and
 weight files. It is made for reading and learning, one idea per class, each explained in plain words. It is not a
 replacement for PyTorch (CPU only, 32-bit numbers only, far fewer operations).

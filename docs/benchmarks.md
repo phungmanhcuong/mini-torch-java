@@ -26,6 +26,10 @@ Each piece of work runs for 3 seconds to warm up, then 5 runs of at least 1 seco
 seconds per pass. One program runs at a time. "Forward and backward" means: run the layer, add up the result, call
 `backward()`. The SmolLM2 row is 6 real training steps, not repeated runs (see [SmolLM2](smollm2.md)).
 
+**"1 thread" means one core.** For the 1-thread runs, every program is held to one core by the system (`taskset`).
+That matters for PyTorch: with `torch.set_num_threads(1)` alone, its `Linear` and `Conv2d` layers still use several
+cores on this machine (measured for one `Linear` pass: 9 ms on the clock, 42 ms of processor time).
+
 ## Results
 
 <!-- results:start -->
