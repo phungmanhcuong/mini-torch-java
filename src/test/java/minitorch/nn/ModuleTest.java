@@ -49,7 +49,7 @@ class ModuleTest {
         assertEquals(List.of("scale", "count", "first.weight", "second.weight", "again.weight"),
                      new ArrayList<>(model.stateDict().keySet()), "the state has every name, shared ones too");
         assertSame(model.stateDict().get("first.weight"), model.stateDict().get("again.weight"));
-        assertEquals(4, model.modules().size());
+        assertEquals(3, model.modules().size(), "a part under two names is one part, as in PyTorch");
         assertEquals(3, model.namedChildren().size());
     }
 
@@ -242,6 +242,15 @@ class ModuleTest {
         assertThrows(IllegalArgumentException.class, () -> new BatchNorm2d(3).forward(Torch.zeros(1, 3, 1, 1)),
                      "one number per channel has no spread to train on");
         assertEquals(Shape.of(1, 3, 1, 1), new BatchNorm2d(3).eval().forward(Torch.zeros(1, 3, 1, 1)).shape());
+    }
+
+    /** PyTorch 2.10: MaxPool2d(2) of [[1, nan], [0, 2]] is nan. */
+    @Test
+    void maxPoolLetsANanThrough() {
+        Tensor image = Torch.tensor(new float[] {1f, Float.NaN, 0f, 2f}, 1, 1, 2, 2);
+        assertTrue(Float.isNaN(new MaxPool2d(2).forward(image).item()));
+        Tensor first = Torch.tensor(new float[] {Float.NaN, 1f, 0f, 2f}, 1, 1, 2, 2);
+        assertTrue(Float.isNaN(new MaxPool2d(2).forward(first).item()));
     }
 
     @Test

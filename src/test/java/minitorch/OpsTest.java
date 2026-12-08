@@ -59,6 +59,9 @@ class OpsTest {
         one("pow_3", a -> a.pow(3f));
         one("pow_half", a -> a.pow(0.5f));
         one("pow_minus_1", a -> a.pow(-1f));
+        one("pow_0_at_zero", a -> a.pow(0f));
+        one("pow_1_at_zero", a -> a.pow(1f));
+        one("pow_2_at_zero", a -> a.pow(2f));
         one("exp", Tensor::exp);
         one("log", Tensor::log);
         one("sqrt", Tensor::sqrt);
@@ -71,7 +74,8 @@ class OpsTest {
         one("sigmoid_big", Tensor::sigmoid);
         for (String name : List.of("matmul_2d", "matmul_batch", "matmul_batch_right_2d", "matmul_4d_right_2d",
                                    "matmul_broadcast_left", "matmul_broadcast_batch", "matmul_1d_1d", "matmul_2d_1d",
-                                   "matmul_1d_2d", "matmul_1d_3d", "matmul_3d_1d")) {
+                                   "matmul_1d_2d", "matmul_1d_3d", "matmul_3d_1d", "matmul_no_columns",
+                                   "matmul_no_columns_3d", "matmul_no_columns_batch")) {
             two(name, Tensor::matmul);
         }
         one("matmul_same_twice", a -> a.matmul(a));

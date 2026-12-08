@@ -98,7 +98,7 @@ public final class Safetensors {
             }
             try {
                 tensors.put(name, tensor((Map<?, ?>) entry.getValue(), in, start, bytes.length));
-            } catch (ClassCastException | NullPointerException e) {
+            } catch (ClassCastException | NullPointerException | ArithmeticException e) {  // also: a size too big
                 throw new IllegalArgumentException(file + ": the header entry of " + name + " is not as expected", e);
             }
         }
@@ -122,7 +122,8 @@ public final class Safetensors {
         };
         long begin = whole(offsets.get(0));
         long end = whole(offsets.get(1));
-        if (begin < 0 || end < begin || start + end > fileLength || end - begin != (long) width * tensorShape.count()) {
+        if (begin < 0 || end < begin || end > fileLength - start  // written so that a huge number cannot wrap around
+                || end - begin != (long) width * tensorShape.count()) {
             throw new IllegalArgumentException("the place " + begin + ".." + end + " does not fit a " + dtype
                                                + " tensor of shape " + tensorShape + " in a file of " + fileLength
                                                + " bytes");

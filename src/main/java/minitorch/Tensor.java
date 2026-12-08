@@ -383,9 +383,9 @@ public class Tensor {
         return unary(x -> -x, (x, y) -> -1f);
     }
 
-    /** x to the power p. The slope is p times x to the power p - 1. */
+    /** x to the power p. The slope is p times x to the power p - 1; for p = 0 it is 0 everywhere, as in PyTorch. */
     public Tensor pow(float p) {
-        return unary(x -> (float) Math.pow(x, p), (x, y) -> p * (float) Math.pow(x, p - 1.0));
+        return unary(x -> (float) Math.pow(x, p), (x, y) -> p == 0f ? 0f : p * (float) Math.pow(x, p - 1.0));
     }
 
     public Tensor exp() {
@@ -406,9 +406,12 @@ public class Tensor {
         return unary(Math::abs, (x, y) -> Math.signum(x));
     }
 
-    /** 0 for a negative number, the number itself otherwise. The slope at 0 is 0, as in PyTorch. */
+    /**
+     * 0 for a negative number, the number itself otherwise. The slope at 0 is 0, as in PyTorch. A NaN ("not a
+     * number", the result of a calculation that went wrong) stays a NaN, so that it is not hidden.
+     */
     public Tensor relu() {
-        return unary(x -> x > 0f ? x : 0f, (x, y) -> x > 0f ? 1f : 0f);
+        return unary(x -> x < 0f ? 0f : x, (x, y) -> x > 0f ? 1f : 0f);
     }
 
     public Tensor tanh() {
@@ -453,7 +456,7 @@ public class Tensor {
                                                + "last size must match the second one's size before the last");
         }
         if (other.dim() == 2) {  // one table on the right: all the rows on the left go through it in one product
-            int rows = k == 0 ? 0 : data.length / k;
+            int rows = shape.without(-1).count();  // every axis but the last counts rows
             Matrix a = new Matrix(data, rows, k);
             Matrix b = new Matrix(other.data, k, n);
             return result(a.times(b).data(), shape.with(-1, n), new Tensor[] {this, other}, g -> {
@@ -518,7 +521,11 @@ public class Tensor {
             }
         }
         if (unknown >= 0) {
-            sizes[unknown] = known == 0 ? 0 : (int) (data.length / known);
+            if (known == 0) {
+                throw new IllegalArgumentException("-1 cannot be worked out next to a size of 0 in "
+                                                   + Arrays.toString(newShape));
+            }
+            sizes[unknown] = (int) (data.length / known);
         }
         Shape reshaped = Shape.of(sizes);
         if (reshaped.count() != data.length) {
@@ -759,19 +766,13 @@ public class Tensor {
 
     /**
      * The biggest of all the numbers, as one number. When several numbers tie, each gets an equal share of the
-     * gradient, as in PyTorch.
+     * gradient, as in PyTorch. If any number is a NaN, the result is a NaN.
      */
     public Tensor max() {
         if (data.length == 0) {
             throw new IllegalStateException("max() of a tensor with no numbers");
         }
-        float best = data[0];
-        for (float value : data) {
-            if (value > best) {
-                best = value;
-            }
-        }
-        final float top = best;
+        final float top = data[argmax()];
         return result(new float[] {top}, Shape.of(), new Tensor[] {this}, g -> {
             int ties = 0;
             for (float value : data) {
@@ -812,9 +813,9 @@ public class Tensor {
     }
 
     /**
-     * Along one axis, the place of the biggest number: the first one on a tie. The result is listed row after row,
-     * in the shape this tensor has without that axis: for scores of shape (batch, classes), {@code argmax(-1)} is
-     * the best class of each row.
+     * Along one axis, the place of the biggest number: the first one on a tie; a NaN counts as the biggest, as in
+     * PyTorch. The result is listed row after row, in the shape this tensor has without that axis: for scores of
+     * shape (batch, classes), {@code argmax(-1)} is the best class of each row.
      */
     public int[] argmax(int dim) {
         return places(axis(dim));
@@ -833,8 +834,9 @@ public class Tensor {
         for (int o = 0; o < axis.outer; o++) {
             for (int i = 0; i < axis.inner; i++) {
                 int at = 0;
-                for (int k = 1; k < axis.along; k++) {
-                    if (data[axis.index(o, k, i)] > data[axis.index(o, at, i)]) {
+                for (int k = 1; k < axis.along && !Float.isNaN(data[axis.index(o, at, i)]); k++) {
+                    float value = data[axis.index(o, k, i)];
+                    if (value > data[axis.index(o, at, i)] || Float.isNaN(value)) {
                         at = k;
                     }
                 }

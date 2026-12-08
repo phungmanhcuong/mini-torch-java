@@ -10,8 +10,12 @@ import java.util.Map;
  * {...} (in the order written), a List for [...], a String, a Double for every number, a Boolean, or null.
  */
 public final class Json {
+    /** How deep {...} and [...] may sit inside each other: deeper text is refused, so it cannot use up the stack. */
+    private static final int MAX_DEPTH = 64;
+
     private final String text;
     private int at;
+    private int depth;
 
     private Json(String text) {
         this.text = text;
@@ -50,11 +54,13 @@ public final class Json {
             throw wrong("the text ends where a value should be");
         }
         char c = text.charAt(at);
-        if (c == '{') {
-            return object();
-        }
-        if (c == '[') {
-            return array();
+        if (c == '{' || c == '[') {
+            if (++depth > MAX_DEPTH) {
+                throw wrong("more than " + MAX_DEPTH + " levels inside each other");
+            }
+            Object inside = c == '{' ? object() : array();
+            depth--;
+            return inside;
         }
         if (c == '"') {
             return string();

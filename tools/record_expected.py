@@ -46,6 +46,7 @@ def record(name, inputs, fn, ints=None):
 
 
 def operations():
+    torch.manual_seed(0)  # each file has its own seed: adding a case to one file leaves the others as they are
     c = []
     add = lambda name, inputs, fn: c.append(record(name, inputs, fn))
     # two tensors, with broadcasting
@@ -68,6 +69,9 @@ def operations():
     add("pow_3", [randn(2, 3)], lambda a: a ** 3)
     add("pow_half", [positive(2, 3)], lambda a: a ** 0.5)
     add("pow_minus_1", [positive(2, 3)], lambda a: a ** -1.0)
+    add("pow_0_at_zero", [torch.tensor([0.0, 2.0, -3.0])], lambda a: a ** 0.0)
+    add("pow_1_at_zero", [torch.tensor([0.0, 2.0, -3.0])], lambda a: a ** 1.0)
+    add("pow_2_at_zero", [torch.tensor([0.0, 2.0, -3.0])], lambda a: a ** 2.0)
     add("exp", [randn(2, 3)], torch.exp)
     add("log", [positive(2, 3)], torch.log)
     add("sqrt", [positive(2, 3)], torch.sqrt)
@@ -91,6 +95,9 @@ def operations():
     add("matmul_1d_3d", [randn(3), randn(2, 3, 4)], lambda a, b: a @ b)
     add("matmul_3d_1d", [randn(2, 3, 4), randn(4)], lambda a, b: a @ b)
     add("matmul_same_twice", [randn(3, 3)], lambda a: a @ a)
+    add("matmul_no_columns", [torch.zeros(3, 0), torch.zeros(0, 4)], lambda a, b: a @ b)
+    add("matmul_no_columns_3d", [torch.zeros(2, 3, 0), torch.zeros(0, 4)], lambda a, b: a @ b)
+    add("matmul_no_columns_batch", [torch.zeros(2, 3, 0), torch.zeros(2, 0, 4)], lambda a, b: a @ b)
     # shape
     add("reshape", [randn(2, 6)], lambda a: a.reshape(3, 4))
     add("reshape_minus_1", [randn(2, 6)], lambda a: a.reshape(4, -1))
@@ -204,6 +211,7 @@ def record_layer(name, layer, inputs, call=None, ints=None, ints_shape=None):
 
 
 def layers():
+    torch.manual_seed(1)
     nn, F = torch.nn, torch.nn.functional
     c = []
     add = lambda *a, **k: c.append(record_layer(*a, **k))
@@ -267,6 +275,7 @@ def record_optimizer(name, make, skip=None, scale=1.0):
 
 
 def optimizers():
+    torch.manual_seed(2)
     o = torch.optim
     c = []
     add = lambda *a, **k: c.append(record_optimizer(*a, **k))

@@ -131,7 +131,7 @@ the result and the gradients to `expected/`; the Java tests run the same case an
 
 | What | Cases | Checked against PyTorch |
 |---|---|---|
-| Operations | 93 | the result, and the gradient of every input |
+| Operations | 99 | the result, and the gradient of every input |
 | Layers and losses | 29 | the result, the gradients of the input and of every weight, the weights and running numbers afterwards, the weight names |
 | Optimizers, clipping, schedule | 19 | the weights after each of 5 steps |
 | The digit reader, 225 training steps | 1 | the loss of every step, and the test score |
@@ -164,7 +164,8 @@ the bias removed (`bias=False`, the usual advice before BatchNorm), all three ag
 
 - Only the CPU, only 32-bit floating-point numbers. Whole numbers (token ids, class numbers) are `int[]`.
 - No operation changes a tensor in place, and there are no views that share memory in a way you can see.
-- `backward()` through a graph twice, gradients of gradients, hooks: no.
+- Gradients of gradients and hooks: no. A second `backward()` through the same calculation is allowed and adds to
+  the gradients; PyTorch refuses it unless you ask it to keep the graph.
 - `Conv2d`: no dilation or groups. `MaxPool2d`: square kernels, no ceil mode. `LayerNorm`: over the last axis only.
 - Losses give the mean. `SGD` has no Nesterov momentum; `Adam` has no amsgrad.
 - Starting weights use Java's random numbers. A seed gives the same weights on every run, but not the weights

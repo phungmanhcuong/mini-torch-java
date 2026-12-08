@@ -123,6 +123,8 @@ class AutogradTest {
         assertThrows(IllegalArgumentException.class, () -> a.matmul(Tensor.scalar(2f)));
         assertThrows(IllegalArgumentException.class, () -> a.reshape(4, 2));
         assertThrows(IllegalArgumentException.class, () -> a.reshape(-1, -1));
+        assertThrows(IllegalArgumentException.class, () -> Torch.zeros(0).reshape(-1, 0),
+                     "PyTorch refuses it too: any size would do for the -1");
         assertThrows(IllegalArgumentException.class, () -> a.permute(0, 0));
         assertThrows(IllegalArgumentException.class, () -> a.permute(0));
         assertThrows(IndexOutOfBoundsException.class, () -> a.slice(1, 2, 4));
@@ -146,6 +148,28 @@ class AutogradTest {
         none.sum().backward();
         assertArrayEquals(new float[6], a.grad().data());
         assertEquals(Shape.of(0, 4), Torch.zeros(0, 3).matmul(Torch.zeros(3, 4)).shape());
+    }
+
+    /**
+     * What PyTorch 2.10 does with a NaN ("not a number"): relu keeps it; max() gives it; argmax gives its place.
+     * A NaN that is silently turned into 0 would hide a calculation that went wrong.
+     */
+    @Test
+    void aNanIsNotHidden() {
+        Tensor x = Torch.tensor(-1f, 0f, Float.NaN, 2f);
+        float[] relu = x.relu().data();
+        assertEquals(0f, relu[0]);
+        assertEquals(0f, relu[1]);
+        assertTrue(Float.isNaN(relu[2]));
+        assertEquals(2f, relu[3]);
+        Tensor y = Torch.tensor(1f, Float.NaN, 3f);
+        assertTrue(Float.isNaN(y.max().item()));
+        assertEquals(1, y.argmax());
+        assertTrue(Float.isNaN(y.max(0, false).item()));
+        Tensor rows = Torch.tensor(new float[][] {{1f, Float.NaN, 3f}, {4f, 2f, 1f}});
+        assertArrayEquals(new int[] {1, 0}, rows.argmax(1));
+        assertTrue(Float.isNaN(rows.max(1, false).data()[0]));
+        assertEquals(4f, rows.max(1, false).data()[1]);
     }
 
     @Test

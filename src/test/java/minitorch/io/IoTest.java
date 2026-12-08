@@ -97,6 +97,11 @@ class IoTest {
                 "{\"a\":{\"dtype\":\"F16\",\"shape\":[8],\"data_offsets\":[0,16]}}",    // a type that is not supported
                 "{\"a\":{\"dtype\":\"F32\",\"shape\":[4.5],\"data_offsets\":[0,16]}}",  // not a whole number
                 "{\"a\":{\"dtype\":\"F32\",\"shape\":[4]}}",                            // no place
+                "{\"a\":{\"dtype\":\"F32\",\"shape\":[4],\"data_offsets\":[9223372036854775791,9223372036854775807]}}",
+                "{\"a\":{\"dtype\":\"F32\",\"shape\":[4],\"data_offsets\":[1e300,1e300]}}",
+                "{\"a\":{\"dtype\":\"F32\",\"shape\":[100000,100000],\"data_offsets\":[0,16]}}",  // too many numbers
+                "{\"a\":{\"dtype\":\"F32\",\"shape\":[1e12],\"data_offsets\":[0,16]}}",
+                "{\"a\":{\"dtype\":\"F32\",\"shape\":[-4],\"data_offsets\":[0,16]}}",
                 "{\"a\":5}",
                 "[1,2]",
                 "{\"a\":")) {
@@ -134,6 +139,16 @@ class IoTest {
         assertEquals("x\nA\"\\/", a.get(5));
         assertEquals("\"a\\\"b\\\\c\\u000a\"", Json.quote("a\"b\\c\n"));
         assertEquals("a\"b\\c\n", Json.parse(Json.quote("a\"b\\c\n")));
+    }
+
+    @Test
+    void textNestedTooDeepIsRefusedBeforeItUsesUpTheStack() {
+        assertEquals(1, ((List<?>) Json.parse("[".repeat(64) + "]".repeat(64))).size());
+        assertThrows(IllegalArgumentException.class, () -> Json.parse("[".repeat(65) + "]".repeat(65)));
+        assertThrows(IllegalArgumentException.class, () -> Json.parse("[".repeat(1_000_000)));
+        assertThrows(IllegalArgumentException.class, () -> Json.parse("{\"a\":".repeat(100_000)));
+        Object flat = Json.parse("[" + "[],".repeat(1000) + "{}]");
+        assertEquals(1001, ((List<?>) flat).size(), "many values side by side are not deep");
     }
 
     @Test

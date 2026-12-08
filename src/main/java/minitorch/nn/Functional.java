@@ -230,7 +230,8 @@ public final class Functional {
     /**
      * The biggest number under each window (PyTorch: {@code F.max_pool2d}): a smaller image that keeps the strongest
      * signal of each neighbourhood. The padding counts as "smaller than everything". Going back, the gradient of
-     * each output goes to the one number that was the biggest (the first one on a tie).
+     * each output goes to the one number that was the biggest (the first one on a tie). A NaN under a window counts
+     * as the biggest, as in PyTorch.
      */
     public static Tensor maxPool2d(Tensor x, int kernelSize, int stride, int padding) {
         image(x, "maxPool2d");
@@ -261,7 +262,7 @@ public final class Functional {
                                     continue;
                                 }
                                 int here = (p * height + y) * width + col;
-                                if (at < 0 || in[here] > in[at]) {
+                                if (at < 0 || in[here] > in[at] || (Float.isNaN(in[here]) && !Float.isNaN(in[at]))) {
                                     at = here;
                                 }
                             }
