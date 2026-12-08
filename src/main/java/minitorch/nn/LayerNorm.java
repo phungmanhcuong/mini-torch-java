@@ -33,11 +33,6 @@ public class LayerNorm extends Module {
 
     @Override
     public Tensor forward(Tensor x) {
-        if (x.dim() == 0 || x.size(-1) != weight.numel()) {
-            throw new IllegalArgumentException("LayerNorm(" + weight.numel() + ") got the shape " + x.shape());
-        }
-        Tensor centered = x.sub(x.mean(-1, true));
-        Tensor variance = centered.mul(centered).mean(-1, true);
-        return centered.div(variance.add(eps).sqrt()).mul(weight).add(bias);
+        return Functional.layerNorm(x, weight, bias, eps);
     }
 }

@@ -1,0 +1,46 @@
+{"machine": {"name": "desk-2026-12-08", "system": "Linux aarch64", "cpu": "Neoverse-N1", "cores": 8, "java": "openjdk version \"17.0.21.1\" 2026-11-17 LTS", "torch": "2.15.0+cpu", "torch_threads_default": 8, "commit": ""}}
+{"engine":"mini-torch-java","case":"matmul_512","threads":1,"runs":[0.012218537,0.012131287,0.012113471,0.012126385,0.012067961]}
+{"engine":"mini-torch-java","case":"matmul_2048x576","threads":1,"runs":[0.061048973,0.061029304,0.060854326,0.061099447,0.060227201]}
+{"engine":"mini-torch-java","case":"linear_forward_backward","threads":1,"runs":[0.141321936,0.141377708,0.141523562,0.140929503,0.141154329]}
+{"engine":"mini-torch-java","case":"conv2d_forward_backward","threads":1,"runs":[0.085059336,0.083394827,0.083412008,0.083090156,0.083428002]}
+{"engine":"mini-torch-java","case":"softmax_forward_backward","threads":1,"runs":[0.015449519,0.015390865,0.015416263,0.015399451,0.015361203]}
+{"engine":"mini-torch-java","case":"cross_entropy_forward_backward","threads":1,"runs":[0.011955788,0.011948819,0.011813225,0.011784399,0.011800030]}
+{"engine":"mini-torch-java","case":"layer_norm_forward_backward","threads":1,"runs":[0.006021372,0.006028088,0.005998501,0.005987557,0.006039620]}
+{"engine":"mini-torch-java","case":"digits_training_step","threads":1,"runs":[0.004445792,0.004435397,0.004426832,0.004437540,0.004426220]}
+{"engine":"mini-torch-java","case":"digits_training_225_steps","threads":1,"runs":[1.004414049,1.003145664,0.997165267,1.001858737,0.997718251]}
+{"engine": "PyTorch", "case": "matmul_512", "threads": 1, "runs": [0.007472034, 0.007466538, 0.00747028, 0.007456879, 0.007475885]}
+{"engine": "PyTorch", "case": "matmul_2048x576", "threads": 1, "runs": [0.036754297, 0.036723062, 0.036867696, 0.036695708, 0.036722099]}
+{"engine": "PyTorch", "case": "linear_forward_backward", "threads": 1, "runs": [0.045299091, 0.04659326, 0.045109025, 0.046870624, 0.04589949]}
+{"engine": "PyTorch", "case": "conv2d_forward_backward", "threads": 1, "runs": [0.035862586, 0.036399763, 0.036308538, 0.0362716, 0.036253988]}
+{"engine": "PyTorch", "case": "softmax_forward_backward", "threads": 1, "runs": [0.001779947, 0.001784175, 0.001878377, 0.001891461, 0.001875579]}
+{"engine": "PyTorch", "case": "cross_entropy_forward_backward", "threads": 1, "runs": [0.002598676, 0.00260479, 0.002645407, 0.002617977, 0.002619472]}
+{"engine": "PyTorch", "case": "layer_norm_forward_backward", "threads": 1, "runs": [0.001218785, 0.001235671, 0.001233142, 0.001229547, 0.001217348]}
+{"engine": "PyTorch", "case": "digits_training_step", "threads": 1, "runs": [0.004157783, 0.004192697, 0.004108389, 0.004320623, 0.004193996]}
+{"engine": "PyTorch", "case": "digits_training_225_steps", "threads": 1, "runs": [0.921898727, 0.835854677, 0.86714269, 0.878312169, 0.852477015]}
+{"engine":"small-llm-json-cpu (Java)","case":"matmul_512","threads":1,"runs":[0.011931138,0.012049150,0.011992988,0.011986791,0.012022525]}
+{"engine":"small-llm-json-cpu (Java)","case":"matmul_2048x576","threads":1,"runs":[0.059018433,0.059000458,0.058950974,0.061914464,0.060336666]}
+{"engine":"small-llm-json-cpu (Java)","case":"linear_forward_backward","threads":1,"runs":[0.136665678,0.137279689,0.137218399,0.137055507,0.136237059]}
+{"engine":"mini-torch-java","case":"matmul_512","threads":8,"runs":[0.002053985,0.002179814,0.002076830,0.002076048,0.002135924]}
+{"engine":"mini-torch-java","case":"matmul_2048x576","threads":8,"runs":[0.008892386,0.008739128,0.008958692,0.009243611,0.009126089]}
+{"engine":"mini-torch-java","case":"linear_forward_backward","threads":8,"runs":[0.033369077,0.032783236,0.032703427,0.032564282,0.032660426]}
+{"engine":"mini-torch-java","case":"conv2d_forward_backward","threads":8,"runs":[0.022883524,0.022521126,0.022158923,0.022509092,0.022238474]}
+{"engine":"mini-torch-java","case":"softmax_forward_backward","threads":8,"runs":[0.003312849,0.003022416,0.003260014,0.003070072,0.002987486]}
+{"engine":"mini-torch-java","case":"cross_entropy_forward_backward","threads":8,"runs":[0.001895370,0.001858344,0.002518030,0.003089013,0.003089415]}
+{"engine":"mini-torch-java","case":"layer_norm_forward_backward","threads":8,"runs":[0.002260469,0.002256594,0.002390859,0.002284605,0.002277006]}
+{"engine":"mini-torch-java","case":"digits_training_step","threads":8,"runs":[0.004564321,0.004572733,0.004551507,0.004572725,0.004577957]}
+{"engine":"mini-torch-java","case":"digits_training_225_steps","threads":8,"runs":[1.011227777,1.006934967,1.015687130,1.004020984,1.017914624]}
+{"engine": "PyTorch", "case": "matmul_512", "threads": 8, "runs": [0.001533977, 0.001390307, 0.001621384, 0.001414326, 0.001489577]}
+{"engine": "PyTorch", "case": "matmul_2048x576", "threads": 8, "runs": [0.006350053, 0.006776742, 0.006657815, 0.006771626, 0.006071868]}
+{"engine": "PyTorch", "case": "linear_forward_backward", "threads": 8, "runs": [0.012116283, 0.013415884, 0.010838553, 0.01105346, 0.011345726]}
+{"engine": "PyTorch", "case": "conv2d_forward_backward", "threads": 8, "runs": [0.006714293, 0.00617426, 0.006211575, 0.007561014, 0.014998957]}
+{"engine": "PyTorch", "case": "softmax_forward_backward", "threads": 8, "runs": [0.003026032, 0.002950462, 0.003107112, 0.003017104, 0.002927516]}
+{"engine": "PyTorch", "case": "cross_entropy_forward_backward", "threads": 8, "runs": [0.002630619, 0.002572824, 0.000779092, 0.000458737, 0.000415568]}
+{"engine": "PyTorch", "case": "layer_norm_forward_backward", "threads": 8, "runs": [0.000566573, 0.000439439, 0.000481697, 0.000431917, 0.000507223]}
+{"engine": "PyTorch", "case": "digits_training_step", "threads": 8, "runs": [0.003139416, 0.005355486, 0.004550211, 0.005097492, 0.005860172]}
+{"engine": "PyTorch", "case": "digits_training_225_steps", "threads": 8, "runs": [1.506838875, 1.194044477, 1.325491233, 1.367933525, 1.1751147]}
+{"engine":"small-llm-json-cpu (Java)","case":"matmul_512","threads":8,"runs":[0.002092318,0.002145382,0.002029583,0.001997530,0.002021172]}
+{"engine":"small-llm-json-cpu (Java)","case":"matmul_2048x576","threads":8,"runs":[0.008119617,0.008192300,0.008313137,0.008139335,0.008981447]}
+{"engine":"small-llm-json-cpu (Java)","case":"linear_forward_backward","threads":8,"runs":[0.025878250,0.025358886,0.026055512,0.025301643,0.025417664]}
+{"engine": "small-llm-json-cpu (NumPy)", "case": "smollm2_training_step", "threads": 8, "runs": [3.913711082190275, 3.61863923817873, 2.140728951431811, 2.1085583362728357, 1.9321311879903078, 2.0384302027523518]}
+{"engine": "PyTorch", "case": "smollm2_training_step", "threads": 8, "runs": [3.315993409603834, 2.973236213438213, 1.9930788930505514, 2.003277972340584, 1.9086652612313628, 2.585664624348283]}
+{"engine":"mini-torch-java","case":"smollm2_training_step","threads":8,"runs":[5.847,5.118,5.101,4.730,4.680,5.127]}

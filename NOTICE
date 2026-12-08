@@ -1,0 +1,14 @@
+mini-torch-java
+Copyright 2026 phungmanhcuong
+
+This project is not affiliated with, endorsed by, or sponsored by the PyTorch project, The Linux Foundation or
+Hugging Face. "PyTorch" is a trademark of The Linux Foundation. The names of classes and methods follow PyTorch's
+so that code in the two reads alike.
+
+The engine (tensors with gradients, the matrix product, modules) started from the Java half of small-llm-json-cpu
+(https://github.com/phungmanhcuong/small-llm-json-cpu, Apache-2.0), by the same author.
+
+data/digits.csv holds the test part of "Optical Recognition of Handwritten Digits" by E. Alpaydin and C. Kaynak
+(UCI Machine Learning Repository, 1998, CC BY 4.0), as packaged by scikit-learn, in a fixed random order.
+
+The files in expected/ hold numbers computed by PyTorch for the test cases of tools/. No PyTorch code is included.

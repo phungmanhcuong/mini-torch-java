@@ -32,8 +32,9 @@ import minitorch.Tensor;
  * pickle files, reading one cannot run code. In Python, read and write these files with the {@code safetensors}
  * package; {@code torch.load} does not read them.
  *
- * <p>Writing always uses 32-bit floats (F32). Reading also takes 64-bit floats and 32- and 64-bit whole numbers
- * (a file saved by PyTorch has those for counters) and turns them into 32-bit floats.
+ * <p>Writing always uses 32-bit floats (F32). Reading also takes 64-bit floats, the two 16-bit kinds (F16 and
+ * BF16, which big models are often stored in) and 32- and 64-bit whole numbers (a file saved by PyTorch has those
+ * for counters), and turns them all into 32-bit floats.
  */
 public final class Safetensors {
     private static final long MAX_HEADER = 100_000_000L;  // the format's own limit
@@ -163,10 +164,11 @@ public final class Safetensors {
         }
         Shape tensorShape = Shape.of(shape);
         int width = switch (dtype) {
+            case "F16", "BF16" -> 2;
             case "F32", "I32" -> 4;
             case "F64", "I64" -> 8;
             default -> throw new IllegalArgumentException("the number type " + dtype + " is not supported (F32, F64, "
-                                                          + "I32 and I64 are)");
+                                                          + "F16, BF16, I32 and I64 are)");
         };
         if (offsets.size() != 2) {
             throw new IllegalArgumentException("a place is two numbers, begin and end; got " + offsets.size());
@@ -185,12 +187,31 @@ public final class Safetensors {
         for (int i = 0; i < data.length; i++, at += width) {
             data[i] = switch (dtype) {
                 case "F32" -> in.getFloat(at);
+                case "BF16" -> Float.intBitsToFloat((in.getShort(at) & 0xFFFF) << 16);  // the top half of an F32
+                case "F16" -> half(in.getShort(at));
                 case "F64" -> (float) in.getDouble(at);
                 case "I32" -> in.getInt(at);
                 default -> in.getLong(at);
             };
         }
         return new Tensor(data, tensorShape);
+    }
+
+    /**
+     * A 16-bit float (1 sign bit, 5 exponent bits, 10 fraction bits) as a 32-bit one; every such number fits exactly.
+     */
+    static float half(short bits) {
+        int sign = (bits & 0x8000) << 16;
+        int exponent = (bits >> 10) & 0x1F;
+        int fraction = bits & 0x3FF;
+        if (exponent == 0x1F) {  // infinity or NaN
+            return Float.intBitsToFloat(sign | 0x7F800000 | (fraction << 13));
+        }
+        if (exponent == 0) {  // zero, or a number below the smallest normal one: fraction * 2^-24
+            float small = fraction * (1f / (1 << 24));
+            return sign == 0 ? small : -small;
+        }
+        return Float.intBitsToFloat(sign | ((exponent + 112) << 23) | (fraction << 13));
     }
 
     /** A size or a place: it must be written as a whole number (4, not 4.0 or 4e0), as the format asks. */

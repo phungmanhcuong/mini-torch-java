@@ -27,7 +27,7 @@ class OpsTest {
     private static final Map<String, Function<Tensor, int[]>> PLACES = new LinkedHashMap<>();
     /** Cases with a corner or a cliff exactly where the inputs are: a nudge cannot measure their slope. */
     private static final Set<String> NO_NUDGE = Set.of("relu_at_zero", "abs_at_zero", "max_all_ties", "softmax_big",
-                                                       "log_softmax_big", "sigmoid_big");
+                                                       "log_softmax_big", "sigmoid_big", "silu_big");
 
     private static void one(String name, Function<Tensor, Tensor> f) {
         OPERATIONS.put(name, in -> f.apply(in.get(0)));
@@ -72,6 +72,8 @@ class OpsTest {
         one("tanh", Tensor::tanh);
         one("sigmoid", Tensor::sigmoid);
         one("sigmoid_big", Tensor::sigmoid);
+        one("silu", Tensor::silu);
+        one("silu_big", Tensor::silu);
         for (String name : List.of("matmul_2d", "matmul_batch", "matmul_batch_right_2d", "matmul_4d_right_2d",
                                    "matmul_broadcast_left", "matmul_broadcast_batch", "matmul_1d_1d", "matmul_2d_1d",
                                    "matmul_1d_2d", "matmul_1d_3d", "matmul_3d_1d", "matmul_no_columns",
