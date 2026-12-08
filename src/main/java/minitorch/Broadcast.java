@@ -40,6 +40,27 @@ final class Broadcast {
         return steps;
     }
 
+    /**
+     * Whether `shape` (not counting sizes of 1 in front) is the end of `out`, as (576) or (1, 576) is the end of
+     * (8, 40, 576): broadcasting then repeats the whole array, nothing inside it.
+     */
+    private static boolean isEnd(int[] shape, int[] out) {
+        int skip = 0;
+        while (skip < shape.length && shape[skip] == 1) {
+            skip++;
+        }
+        int real = shape.length - skip;
+        if (real == 0 || real > out.length) {
+            return false;
+        }
+        for (int i = 1; i <= real; i++) {
+            if (shape[shape.length - i] != out[out.length - i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** The numbers of an array of `shape`, repeated to fill `out`. The array itself when the two shapes are equal. */
     static float[] expand(float[] data, Shape from, Shape to) {
         if (from.equals(to)) {
@@ -50,6 +71,12 @@ final class Broadcast {
         float[] full = new float[to.count()];
         if (data.length == 1) {
             Arrays.fill(full, data[0]);
+            return full;
+        }
+        if (isEnd(shape, out)) {  // the usual case, a bias: the whole array again and again
+            for (int at = 0; at < full.length; at += data.length) {
+                System.arraycopy(data, 0, full, at, data.length);
+            }
             return full;
         }
         int[] steps = steps(shape, out);
@@ -81,6 +108,12 @@ final class Broadcast {
         if (sums.length == 1) {
             for (float value : grad) {
                 sums[0] += value;
+            }
+        } else if (isEnd(shape, out)) {  // the usual case, a bias: one copy of the gradient after the other
+            for (int at = 0; at < grad.length; at += sums.length) {
+                for (int i = 0; i < sums.length; i++) {
+                    sums[i] += grad[at + i];
+                }
             }
         } else {
             int[] steps = steps(shape, out);

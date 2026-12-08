@@ -2,6 +2,7 @@ package minitorch.nn;
 
 import java.util.Arrays;
 
+import minitorch.Rows;
 import minitorch.Shape;
 import minitorch.Tensor;
 import minitorch.Threads;
@@ -140,16 +141,9 @@ public final class Functional {
                 if (right[r] == ignoreIndex) {
                     continue;
                 }
-                float top = Float.NEGATIVE_INFINITY;
-                for (int c = 0; c < classes; c++) {
-                    top = Math.max(top, x[r * classes + c]);
-                }
-                double sum = 0;
-                for (int c = 0; c < classes; c++) {
-                    sum += Math.exp(x[r * classes + c] - top);
-                }
+                float top = Rows.max(x, r * classes, classes);
                 tops[r] = top;
-                logSums[r] = Math.log(sum);
+                logSums[r] = Rows.logSumExp(x, r * classes, classes, top);
                 losses[r] = logSums[r] - ((double) x[r * classes + right[r]] - top);
             }
         });
@@ -166,10 +160,13 @@ public final class Functional {
                     if (right[r] == ignoreIndex) {
                         continue;
                     }
-                    for (int c = 0; c < classes; c++) {
-                        double probability = Math.exp((double) x[r * classes + c] - tops[r] - logSums[r]);
-                        back[r * classes + c] = (float) (g[0] * (probability - (c == right[r] ? 1.0 : 0.0)) / count);
-                    }
+                    double each = (double) g[0] / count;
+                    // probability * each for every class: e^(score - top) * e^(-logSum) * each
+                    Rows.expScaled(x, r * classes, classes, tops[r], (float) (Math.exp(-logSums[r]) * each), back,
+                                   r * classes);
+                    // The right class has probability - 1, worked out directly: near a sure answer it is tiny.
+                    int at = r * classes + right[r];
+                    back[at] = (float) (each * Math.expm1((double) x[at] - tops[r] - logSums[r]));
                 }
             });
             return new float[][] {back};
@@ -204,6 +201,7 @@ public final class Functional {
         int rows = size == 0 ? 0 : x.numel() / size;
         float[] in = x.data();
         float[] w = weight.data();
+        float[] b = bias == null ? null : bias.data();
         float[] normed = new float[in.length];
         float[] inverse = new float[rows];
         float[] out = new float[in.length];
@@ -212,22 +210,20 @@ public final class Functional {
         Threads.parallelFor(rows, perThread, (start, end) -> {
             for (int r = start; r < end; r++) {
                 int at = r * size;
-                double mean = 0;
-                if (centered) {
+                float mean = centered ? (float) (Rows.sum(in, at, size) / size) : 0f;
+                float inv = (float) (1.0 / Math.sqrt((float) (Rows.sumSquares(in, at, size, mean) / size) + small));
+                inverse[r] = inv;
+                for (int c = 0; c < size; c++) {
+                    normed[at + c] = (in[at + c] - mean) * inv;
+                }
+                if (b == null) {
                     for (int c = 0; c < size; c++) {
-                        mean += in[at + c];
+                        out[at + c] = normed[at + c] * w[c];
                     }
-                    mean /= size;
-                }
-                double squares = 0;
-                for (int c = 0; c < size; c++) {
-                    double moved = in[at + c] - mean;
-                    squares += moved * moved;
-                }
-                inverse[r] = (float) (1.0 / Math.sqrt((float) (squares / size) + small));
-                for (int c = 0; c < size; c++) {
-                    normed[at + c] = (float) (in[at + c] - mean) * inverse[r];
-                    out[at + c] = normed[at + c] * w[c] + (bias == null ? 0f : bias.data()[c]);
+                } else {
+                    for (int c = 0; c < size; c++) {
+                        out[at + c] = normed[at + c] * w[c] + b[c];
+                    }
                 }
             }
         });
@@ -237,34 +233,44 @@ public final class Functional {
             Threads.parallelFor(rows, perThread, (start, end) -> {
                 for (int r = start; r < end; r++) {
                     int at = r * size;
-                    double meanGw = 0;
-                    double meanGwNormed = 0;
+                    float meanGw = centered ? (float) (Rows.dot(g, at, w, 0, size) / size) : 0f;
+                    float meanGwNormed = (float) (Rows.dot(g, at, w, 0, normed, at, size) / size);
+                    float inv = inverse[r];
                     for (int c = 0; c < size; c++) {
-                        double gw = (double) g[at + c] * w[c];
-                        meanGw += gw;
-                        meanGwNormed += gw * normed[at + c];
+                        gx[at + c] = inv * (g[at + c] * w[c] - meanGw - normed[at + c] * meanGwNormed);
                     }
-                    meanGw = centered ? meanGw / size : 0;
-                    meanGwNormed /= size;
-                    for (int c = 0; c < size; c++) {
-                        gx[at + c] = (float) (inverse[r] * (g[at + c] * w[c] - meanGw - normed[at + c] * meanGwNormed));
+                }
+            });
+            // The weight's and the bias's gradients are sums down the columns. The rows are cut into groups of a fixed
+            // size (it depends on the shape only, not on the threads); each group adds up its rows in order, row by
+            // row, and the groups are then added in order: the same result with any number of threads.
+            int perGroup = Math.max(1, Threads.PIECE / Math.max(1, size));
+            int groups = (rows + perGroup - 1) / perGroup;
+            float[][] forWeight = new float[groups][];
+            float[][] forBias = new float[groups][];
+            Threads.parallelFor(groups, 1, (start, end) -> {
+                for (int group = start; group < end; group++) {
+                    float[] sumWeight = new float[size];
+                    float[] sumBias = new float[size];
+                    for (int r = group * perGroup; r < Math.min(rows, (group + 1) * perGroup); r++) {
+                        int at = r * size;
+                        for (int c = 0; c < size; c++) {
+                            sumWeight[c] += g[at + c] * normed[at + c];
+                            sumBias[c] += g[at + c];
+                        }
                     }
+                    forWeight[group] = sumWeight;
+                    forBias[group] = sumBias;
                 }
             });
             float[] gWeight = new float[size];
             float[] gBias = new float[size];
-            Threads.parallelFor(size, Math.max(1, Threads.PIECE / Math.max(1, rows)), (start, end) -> {
-                for (int c = start; c < end; c++) {  // one column per pass: each thread writes its own columns
-                    double forWeight = 0;
-                    double forBias = 0;
-                    for (int r = 0; r < rows; r++) {
-                        forWeight += (double) g[r * size + c] * normed[r * size + c];
-                        forBias += g[r * size + c];
-                    }
-                    gWeight[c] = (float) forWeight;
-                    gBias[c] = (float) forBias;
+            for (int group = 0; group < groups; group++) {
+                for (int c = 0; c < size; c++) {
+                    gWeight[c] += forWeight[group][c];
+                    gBias[c] += forBias[group][c];
                 }
-            });
+            }
             return bias == null ? new float[][] {gx, gWeight} : new float[][] {gx, gWeight, gBias};
         });
     }
