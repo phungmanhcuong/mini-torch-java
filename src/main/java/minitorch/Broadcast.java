@@ -81,10 +81,16 @@ final class Broadcast {
         }
         int[] steps = steps(shape, out);
         int[] place = new int[out.length];
+        int last = out.length - 1;
+        int run = out[last];  // the last axis in one go: a run of numbers, or one number repeated
         int at = 0;
-        for (int i = 0; i < full.length; i++) {
-            full[i] = data[at];
-            for (int axis = out.length - 1; axis >= 0; axis--) {  // the next place, like an odometer
+        for (int i = 0; i < full.length; i += run) {
+            if (steps[last] == 0) {
+                Arrays.fill(full, i, i + run, data[at]);
+            } else {
+                System.arraycopy(data, at, full, i, run);
+            }
+            for (int axis = last - 1; axis >= 0; axis--) {  // the next place, like an odometer
                 place[axis]++;
                 at += steps[axis];
                 if (place[axis] < out[axis]) {
@@ -118,10 +124,22 @@ final class Broadcast {
         } else {
             int[] steps = steps(shape, out);
             int[] place = new int[out.length];
+            int last = out.length - 1;
+            int run = out[last];
             int to = 0;
-            for (float value : grad) {
-                sums[to] += value;
-                for (int axis = out.length - 1; axis >= 0; axis--) {
+            for (int i = 0; i < grad.length; i += run) {
+                if (steps[last] == 0) {  // the whole run belongs to one number
+                    double sum = 0;
+                    for (int j = 0; j < run; j++) {
+                        sum += grad[i + j];
+                    }
+                    sums[to] += sum;
+                } else {
+                    for (int j = 0; j < run; j++) {
+                        sums[to + j] += grad[i + j];
+                    }
+                }
+                for (int axis = last - 1; axis >= 0; axis--) {
                     place[axis]++;
                     to += steps[axis];
                     if (place[axis] < out[axis]) {

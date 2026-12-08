@@ -51,7 +51,7 @@ public final class Functional {
                                                + "(out); got " + weight.shape()
                                                + (bias == null ? "" : " and " + bias.shape()));
         }
-        Tensor out = x.matmul(weight.t());
+        Tensor out = x.matmulTransposed(weight);
         return bias == null ? out : out.add(bias);
     }
 
@@ -335,7 +335,7 @@ public final class Functional {
         int outHeight = outSize(x.size(2), weight.size(2), stride, padding);
         int outWidth = outSize(x.size(3), weight.size(3), stride, padding);
         Tensor rows = patches(x, weight.size(2), weight.size(3), stride, padding);  // (batch, places, in * kh * kw)
-        Tensor sums = rows.matmul(weight.reshape(outChannels, -1).t());              // (batch, places, out)
+        Tensor sums = rows.matmulTransposed(weight.reshape(outChannels, -1));        // (batch, places, out)
         Tensor out = sums.transpose(1, 2).reshape(x.size(0), outChannels, outHeight, outWidth);
         return bias == null ? out : out.add(bias.reshape(1, outChannels, 1, 1));
     }
@@ -362,14 +362,17 @@ public final class Functional {
                 int top = (r % places) / outWidth * stride - padding;
                 int left = (r % places) % outWidth * stride - padding;
                 int to = r * rowLength;
+                int first = Math.max(0, -left);  // the part of the window's width that lies inside the image
+                int last = Math.min(kernelWidth, width - left);
                 for (int c = 0; c < channels; c++) {
-                    for (int i = 0; i < kernelHeight; i++) {
-                        for (int j = 0; j < kernelWidth; j++, to++) {
-                            int y = top + i;
-                            int col = left + j;
-                            if (y >= 0 && y < height && col >= 0 && col < width) {
-                                rows[to] = in[((image * channels + c) * height + y) * width + col];
-                            }
+                    for (int i = 0; i < kernelHeight; i++, to += kernelWidth) {
+                        int y = top + i;
+                        if (y < 0 || y >= height) {
+                            continue;
+                        }
+                        int from = ((image * channels + c) * height + y) * width + left;
+                        for (int j = first; j < last; j++) {
+                            rows[to + j] = in[from + j];
                         }
                     }
                 }
@@ -383,14 +386,17 @@ public final class Functional {
                     int top = (r % places) / outWidth * stride - padding;
                     int left = (r % places) % outWidth * stride - padding;
                     int from = r * rowLength;
+                    int first = Math.max(0, -left);
+                    int last = Math.min(kernelWidth, width - left);
                     for (int c = 0; c < channels; c++) {
-                        for (int i = 0; i < kernelHeight; i++) {
-                            for (int j = 0; j < kernelWidth; j++, from++) {
-                                int y = top + i;
-                                int col = left + j;
-                                if (y >= 0 && y < height && col >= 0 && col < width) {
-                                    back[((image * channels + c) * height + y) * width + col] += g[from];
-                                }
+                        for (int i = 0; i < kernelHeight; i++, from += kernelWidth) {
+                            int y = top + i;
+                            if (y < 0 || y >= height) {
+                                continue;
+                            }
+                            int to = ((image * channels + c) * height + y) * width + left;
+                            for (int j = first; j < last; j++) {
+                                back[to + j] += g[from + j];
                             }
                         }
                     }

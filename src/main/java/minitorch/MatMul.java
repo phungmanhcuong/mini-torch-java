@@ -17,16 +17,38 @@ final class MatMul implements MatrixProduct {
     private static final int DEPTH = 256;  // rows of B (columns of A) worked on at once: the block of B stays in cache
     private static final int ROWS_PER_THREAD = 4;
 
-    /** The plain loops: on all threads, or on this thread only. */
+    /**
+     * The plain loops: on all threads, or on this thread only. They want every table row after row from place 0,
+     * so a table that is turned, or lies further on in its array, is copied into that form first.
+     */
     @Override
-    public float[] multiply(float[] a, float[] b, int m, int k, int n, boolean allThreads) {
-        float[] c = new float[m * n];
+    public void multiply(float[] a, int aAt, boolean aTurned, float[] b, int bAt, boolean bTurned, float[] c, int cAt,
+                         int m, int k, int n, boolean allThreads) {
+        float[] left = table(a, aAt, aTurned, m, k);
+        float[] right = table(b, bAt, bTurned, k, n);
+        float[] product = cAt == 0 ? c : new float[m * n];
         if (allThreads) {
-            Threads.parallelFor(m, ROWS_PER_THREAD, (start, end) -> rows(a, b, c, k, n, start, end));
+            Threads.parallelFor(m, ROWS_PER_THREAD, (start, end) -> rows(left, right, product, k, n, start, end));
         } else {
-            rows(a, b, c, k, n, 0, m);
+            rows(left, right, product, k, n, 0, m);
         }
-        return c;
+        if (product != c) {
+            System.arraycopy(product, 0, c, cAt, m * n);
+        }
+    }
+
+    /** The (rows x columns) table row after row from place 0: the array itself if it already lies that way. */
+    private static float[] table(float[] x, int at, boolean turned, int rows, int columns) {
+        if (!turned) {
+            return at == 0 ? x : java.util.Arrays.copyOfRange(x, at, at + rows * columns);
+        }
+        float[] table = new float[rows * columns];
+        for (int r = 0; r < rows; r++) {
+            for (int c = 0; c < columns; c++) {
+                table[r * columns + c] = x[at + c * rows + r];
+            }
+        }
+        return table;
     }
 
     /** Rows start to end of C. */

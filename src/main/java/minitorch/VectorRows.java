@@ -63,23 +63,17 @@ final class VectorRows {
         return top;
     }
 
-    /** The sum of e^(x - shift); every x - shift must be at most 0. */
+    /**
+     * The sum of e^(x - shift); every x - shift must be at most 0. One e^x per pass of the loop, on purpose: Java
+     * builds the whole recipe into the loop only if it appears there once.
+     */
     static double sumExp(float[] x, int at, int n, float shift) {
-        FloatVector s0 = FloatVector.zero(SPECIES);
-        FloatVector s1 = s0;
-        FloatVector s2 = s0;
-        FloatVector s3 = s0;
+        FloatVector sums = FloatVector.zero(SPECIES);
         int i = 0;
-        for (; i + 4 * LANES <= n; i += 4 * LANES) {
-            s0 = s0.add(exp(FloatVector.fromArray(SPECIES, x, at + i).sub(shift)));
-            s1 = s1.add(exp(FloatVector.fromArray(SPECIES, x, at + i + LANES).sub(shift)));
-            s2 = s2.add(exp(FloatVector.fromArray(SPECIES, x, at + i + 2 * LANES).sub(shift)));
-            s3 = s3.add(exp(FloatVector.fromArray(SPECIES, x, at + i + 3 * LANES).sub(shift)));
-        }
         for (; i + LANES <= n; i += LANES) {
-            s0 = s0.add(exp(FloatVector.fromArray(SPECIES, x, at + i).sub(shift)));
+            sums = sums.add(exp(FloatVector.fromArray(SPECIES, x, at + i).sub(shift)));
         }
-        double sum = total(s0, s1, s2, s3);
+        double sum = sums.reduceLanes(VectorOperators.ADD);
         for (; i < n; i++) {
             sum += Math.exp(x[at + i] - shift);
         }

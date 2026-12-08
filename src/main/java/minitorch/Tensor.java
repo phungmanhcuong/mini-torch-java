@@ -74,6 +74,7 @@ public class Tensor {
         }
     }
 
+    private static final int SUM_PIECE = 4096;
     private static final Tensor[] NO_PARENTS = new Tensor[0];
     private static final boolean[] NO_FLAGS = new boolean[0];
     /** Per thread, as in PyTorch: switching gradients off in one thread does not switch them off in another. */
@@ -641,6 +642,29 @@ public class Tensor {
         return product;
     }
 
+    /**
+     * This tensor times the transpose of a table: (..., k) times a table of shape (n, k) gives (..., n) (PyTorch:
+     * {@code a @ b.T}). The transposed copy is never made; the product reads the table the other way. A Linear layer
+     * is this product: its weight has the shape (out, in).
+     */
+    public Tensor matmulTransposed(Tensor table) {
+        if (dim() == 0 || table.dim() != 2 || size(-1) != table.size(1)) {
+            throw new IllegalArgumentException("matmulTransposed needs (..., k) and a table of shape (n, k); got "
+                                               + shape + " and " + table.shape);
+        }
+        int k = size(-1);
+        int n = table.size(0);
+        int rows = shape.without(-1).count();
+        Matrix a = new Matrix(data, rows, k);
+        Matrix b = new Matrix(table.data, n, k);
+        boolean forThis = requiresGrad;
+        boolean forTable = table.requiresGrad;
+        return result(a.times(b.transpose()), shape.with(-1, n), new Tensor[] {this, table}, g -> {
+            Matrix gm = new Matrix(g, rows, n);
+            return new float[][] {forThis ? gm.times(b) : null, forTable ? gm.transpose().times(a) : null};
+        });
+    }
+
     /** matmul for two tensors that both have at least two axes. */
     private Tensor tables(Tensor other) {
         int m = size(-2);
@@ -656,10 +680,10 @@ public class Tensor {
             int rows = shape.without(-1).count();  // every axis but the last counts rows
             Matrix a = new Matrix(data, rows, k);
             Matrix b = new Matrix(other.data, k, n);
-            return result(a.times(b).data(), shape.with(-1, n), new Tensor[] {this, other}, g -> {
+            return result(a.times(b), shape.with(-1, n), new Tensor[] {this, other}, g -> {
                 Matrix gm = new Matrix(g, rows, n);
-                return new float[][] {forThis ? gm.times(b.transpose()).data() : null,
-                                      forOther ? a.transpose().times(gm).data() : null};
+                return new float[][] {forThis ? gm.times(b.transpose()) : null,
+                                      forOther ? a.transpose().times(gm) : null};
             });
         }
         Shape batch = leading(shape).broadcast(leading(other.shape));
@@ -672,17 +696,21 @@ public class Tensor {
         float[] y = new float[out.count()];
         Threads.parallelFor(count, 1, (start, end) -> {
             for (int t = start; t < end; t++) {
-                Matrix.copyOf(a, t * m * k, m, k).timesHere(Matrix.copyOf(b, t * k * n, k, n)).copyInto(y, t * m * n);
+                Matrix.part(a, t * m * k, m, k).timesInto(Matrix.part(b, t * k * n, k, n), y, t * m * n, false);
             }
         });
         return result(y, out, new Tensor[] {this, other}, g -> {
-            float[] ga = new float[a.length];
-            float[] gb = new float[b.length];
+            float[] ga = forThis ? new float[a.length] : null;
+            float[] gb = forOther ? new float[b.length] : null;
             Threads.parallelFor(count, 1, (start, end) -> {
                 for (int t = start; t < end; t++) {
-                    Matrix gm = Matrix.copyOf(g, t * m * n, m, n);
-                    gm.timesHere(Matrix.copyOf(b, t * k * n, k, n).transpose()).copyInto(ga, t * m * k);
-                    Matrix.copyOf(a, t * m * k, m, k).transpose().timesHere(gm).copyInto(gb, t * k * n);
+                    Matrix gm = Matrix.part(g, t * m * n, m, n);
+                    if (forThis) {
+                        gm.timesInto(Matrix.part(b, t * k * n, k, n).transpose(), ga, t * m * k, false);
+                    }
+                    if (forOther) {
+                        Matrix.part(a, t * m * k, m, k).transpose().timesInto(gm, gb, t * k * n, false);
+                    }
                 }
             });
             return new float[][] {forThis ? Broadcast.reduce(ga, fullA, shape) : null,
@@ -950,8 +978,8 @@ public class Tensor {
     /** The sum of every number, as one number. */
     public Tensor sum() {
         double total = 0;
-        for (float value : data) {
-            total += value;
+        for (int at = 0; at < data.length; at += SUM_PIECE) {  // piece by piece, so that long sums stay exact
+            total += Rows.sum(data, at, Math.min(SUM_PIECE, data.length - at));
         }
         return result(new float[] {(float) total}, Shape.of(), new Tensor[] {this}, g -> {
             float[] back = new float[data.length];
