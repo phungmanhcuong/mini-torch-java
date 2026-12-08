@@ -1,0 +1,55 @@
+package minitorch.nn;
+
+import minitorch.Tensor;
+
+/**
+ * A layer of small windows (kernels) that slide over an image and each look for one pattern
+ * (PyTorch: {@code torch.nn.Conv2d}). Input (batch, in channels, height, width); output
+ * (batch, out channels, new height, new width), where a new size is floor((size + 2 * padding - kernel) / stride) + 1.
+ *
+ * <p>Starting weights are spread evenly between -1/sqrt(n) and 1/sqrt(n), with n = in channels * kernel height *
+ * kernel width: PyTorch's default. Not supported: dilation, groups, a different stride or padding per side.
+ */
+public class Conv2d extends Module {
+    private final Parameter weight;
+    private final Parameter bias;
+    private final int stride;
+    private final int padding;
+
+    /** A square kernel, stride 1, no padding, with a bias. */
+    public Conv2d(int inChannels, int outChannels, int kernelSize) {
+        this(inChannels, outChannels, kernelSize, 1, 0);
+    }
+
+    public Conv2d(int inChannels, int outChannels, int kernelSize, int stride, int padding) {
+        this(inChannels, outChannels, kernelSize, kernelSize, stride, padding, true);
+    }
+
+    public Conv2d(int inChannels, int outChannels, int kernelHeight, int kernelWidth, int stride, int padding,
+                  boolean withBias) {
+        Functional.outSize(kernelHeight, kernelHeight, stride, padding);  // refuses a kernel, stride or padding
+        Functional.outSize(kernelWidth, kernelWidth, stride, padding);    // that makes no sense
+        double bound = 1.0 / Math.sqrt((double) inChannels * kernelHeight * kernelWidth);
+        weight = registerParameter("weight", Init.uniform(
+            new Parameter(Tensor.zeros(outChannels, inChannels, kernelHeight, kernelWidth)), -bound, bound));
+        bias = withBias
+            ? registerParameter("bias", Init.uniform(new Parameter(Tensor.zeros(outChannels)), -bound, bound))
+            : null;
+        this.stride = stride;
+        this.padding = padding;
+    }
+
+    @Override
+    public Tensor forward(Tensor x) {
+        return Functional.conv2d(x, weight, bias, stride, padding);
+    }
+
+    public Parameter weight() {
+        return weight;
+    }
+
+    /** The bias, or null when the layer has none. */
+    public Parameter bias() {
+        return bias;
+    }
+}

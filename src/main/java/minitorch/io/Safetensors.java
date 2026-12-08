@@ -1,0 +1,150 @@
+package minitorch.io;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import minitorch.Shape;
+import minitorch.Tensor;
+
+/**
+ * Weights in a file, in the "safetensors" format, which Python reads too ({@code safetensors.torch.load_file}); it
+ * stands in for PyTorch's {@code torch.save(model.state_dict(), path)}.
+ *
+ * <pre>
+ * Safetensors.save(model.stateDict(), Path.of("model.safetensors"));
+ * model.loadStateDict(Safetensors.load(Path.of("model.safetensors")));
+ * </pre>
+ *
+ * The file is: 8 bytes holding the length of the header; the header, JSON text that gives each tensor's name, number
+ * type, shape and place; then the numbers of all the tensors, one after another, lowest byte first. Unlike Python's
+ * pickle files, reading one cannot run code.
+ *
+ * <p>Writing always uses 32-bit floats (F32). Reading also takes 64-bit floats and 32- and 64-bit whole numbers
+ * (a file saved by PyTorch has those for counters) and turns them into 32-bit floats.
+ */
+public final class Safetensors {
+    private static final long MAX_HEADER = 100_000_000L;  // the format's own limit
+
+    private Safetensors() {
+    }
+
+    /** Writes the tensors, in the map's order, under their names. */
+    public static void save(Map<String, ? extends Tensor> tensors, Path file) {
+        StringBuilder header = new StringBuilder("{");
+        long offset = 0;
+        for (Map.Entry<String, ? extends Tensor> entry : tensors.entrySet()) {
+            long end = offset + 4L * entry.getValue().numel();
+            String shape = entry.getValue().shape().toString();
+            header.append(header.length() > 1 ? "," : "").append(Json.quote(entry.getKey()))
+                .append(":{\"dtype\":\"F32\",\"shape\":[").append(shape, 1, shape.length() - 1)
+                .append("],\"data_offsets\":[").append(offset).append(',').append(end).append("]}");
+            offset = end;
+        }
+        header.append('}');
+        while (header.toString().getBytes(StandardCharsets.UTF_8).length % 8 != 0) {
+            header.append(' ');  // so that the numbers start at a multiple of 8 bytes
+        }
+        byte[] headerBytes = header.toString().getBytes(StandardCharsets.UTF_8);
+        ByteBuffer out = ByteBuffer.allocate(Math.toIntExact(8 + headerBytes.length + offset))
+            .order(ByteOrder.LITTLE_ENDIAN);
+        out.putLong(headerBytes.length).put(headerBytes);
+        for (Tensor tensor : tensors.values()) {
+            for (float value : tensor.data()) {
+                out.putFloat(value);
+            }
+        }
+        try {
+            Files.write(file, out.array());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Reads every tensor of a file, by name, in the header's order. A file that is cut short or wrong is refused. */
+    public static Map<String, Tensor> load(Path file) {
+        byte[] bytes;
+        try {
+            bytes = Files.readAllBytes(file);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        ByteBuffer in = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+        if (bytes.length < 8) {
+            throw new IllegalArgumentException(file + " is not a safetensors file: it is shorter than 8 bytes");
+        }
+        long headerLength = in.getLong();
+        if (headerLength < 2 || headerLength > MAX_HEADER || 8 + headerLength > bytes.length) {
+            throw new IllegalArgumentException(file + " is not a safetensors file: its header length is "
+                                               + headerLength);
+        }
+        int start = (int) (8 + headerLength);
+        Object header = Json.parse(new String(bytes, 8, (int) headerLength, StandardCharsets.UTF_8));
+        if (!(header instanceof Map<?, ?> entries)) {
+            throw new IllegalArgumentException(file + ": the header is not a JSON object");
+        }
+        Map<String, Tensor> tensors = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : entries.entrySet()) {
+            String name = (String) entry.getKey();
+            if (name.equals("__metadata__")) {
+                continue;  // free text about the file, not a tensor
+            }
+            try {
+                tensors.put(name, tensor((Map<?, ?>) entry.getValue(), in, start, bytes.length));
+            } catch (ClassCastException | NullPointerException e) {
+                throw new IllegalArgumentException(file + ": the header entry of " + name + " is not as expected", e);
+            }
+        }
+        return tensors;
+    }
+
+    private static Tensor tensor(Map<?, ?> entry, ByteBuffer in, int start, int fileLength) {
+        String dtype = (String) entry.get("dtype");
+        List<?> sizes = (List<?>) entry.get("shape");
+        List<?> offsets = (List<?>) entry.get("data_offsets");
+        int[] shape = new int[sizes.size()];
+        for (int i = 0; i < shape.length; i++) {
+            shape[i] = Math.toIntExact(whole(sizes.get(i)));
+        }
+        Shape tensorShape = Shape.of(shape);
+        int width = switch (dtype) {
+            case "F32", "I32" -> 4;
+            case "F64", "I64" -> 8;
+            default -> throw new IllegalArgumentException("the number type " + dtype + " is not supported (F32, F64, "
+                                                          + "I32 and I64 are)");
+        };
+        long begin = whole(offsets.get(0));
+        long end = whole(offsets.get(1));
+        if (begin < 0 || end < begin || start + end > fileLength || end - begin != (long) width * tensorShape.count()) {
+            throw new IllegalArgumentException("the place " + begin + ".." + end + " does not fit a " + dtype
+                                               + " tensor of shape " + tensorShape + " in a file of " + fileLength
+                                               + " bytes");
+        }
+        float[] data = new float[tensorShape.count()];
+        int at = (int) (start + begin);
+        for (int i = 0; i < data.length; i++, at += width) {
+            data[i] = switch (dtype) {
+                case "F32" -> in.getFloat(at);
+                case "F64" -> (float) in.getDouble(at);
+                case "I32" -> in.getInt(at);
+                default -> in.getLong(at);
+            };
+        }
+        return new Tensor(data, tensorShape);
+    }
+
+    private static long whole(Object number) {
+        double value = (Double) number;
+        if (value != Math.rint(value)) {
+            throw new IllegalArgumentException("a whole number was expected, got " + value);
+        }
+        return (long) value;
+    }
+}

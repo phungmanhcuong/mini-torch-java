@@ -18,9 +18,15 @@ import minitorch.io.Json;
  * run the same case in Java and compare.
  */
 public final class Expected {
-    /** How close a number must be to PyTorch's: 1 part in 100,000, or 0.000001 for numbers near 0. */
+    /**
+     * How close a number must be to PyTorch's: within 1 part in 100,000 of itself, plus 1 part in 1,000,000 of the
+     * biggest number of its tensor (at least 0.000001). The second part is for a small number that is the
+     * difference of big ones: there, 32-bit rounding alone moves PyTorch's own result that much. (Measured on the
+     * case cnn_eval: against PyTorch run with 64-bit numbers, 32-bit PyTorch is off by up to 2 parts in 10,000,000
+     * of the tensor's biggest number.)
+     */
     public static final double RELATIVE = 1e-5;
-    public static final double ABSOLUTE = 1e-6;
+    public static final double OF_BIGGEST = 1e-6;
 
     private Expected() {
     }
@@ -90,6 +96,17 @@ public final class Expected {
         assertSame(expected, actual, what, RELATIVE);
     }
 
+    /** Fails unless every number of both tensors is closer to 0 than {@code bound}: for a result that is 0 by math. */
+    public static void assertBothNearZero(Tensor expected, Tensor actual, String what, double bound) {
+        for (Tensor tensor : new Tensor[] {expected, actual}) {
+            for (float value : tensor.data()) {
+                if (!(Math.abs(value) < bound)) {
+                    fail(what + ": " + value + " is not within " + bound + " of 0");
+                }
+            }
+        }
+    }
+
     public static void assertSame(Tensor expected, Tensor actual, String what, double relative) {
         if (actual == null) {
             fail(what + ": there is no tensor");
@@ -99,8 +116,12 @@ public final class Expected {
         }
         float[] e = expected.data();
         float[] a = actual.data();
+        double biggest = 1.0;
+        for (float value : e) {
+            biggest = Math.max(biggest, Math.abs(value));
+        }
         for (int i = 0; i < e.length; i++) {
-            double allowed = relative * Math.max(Math.abs(e[i]), Math.abs(a[i])) + ABSOLUTE;
+            double allowed = relative * Math.max(Math.abs(e[i]), Math.abs(a[i])) + OF_BIGGEST * biggest;
             if (!(Math.abs((double) e[i] - a[i]) <= allowed)) {  // written so that a NaN fails
                 fail(what + ": number " + i + " is " + a[i] + ", PyTorch gives " + e[i]);
             }

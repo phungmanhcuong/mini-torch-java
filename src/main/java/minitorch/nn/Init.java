@@ -1,0 +1,41 @@
+package minitorch.nn;
+
+import java.util.Arrays;
+
+import minitorch.Tensor;
+import minitorch.Torch;
+
+/**
+ * Starting numbers for weights (PyTorch: {@code torch.nn.init}). Each method fills a tensor in place and returns
+ * it. The random numbers come from the generator that {@link Torch#manualSeed} restarts.
+ */
+public final class Init {
+    private Init() {
+    }
+
+    /** Random numbers spread evenly from low to high. */
+    public static <T extends Tensor> T uniform(T tensor, double low, double high) {
+        float[] random = Torch.rand(tensor.shape().sizes()).data();
+        float[] data = tensor.data();
+        for (int i = 0; i < data.length; i++) {
+            data[i] = (float) (low + (high - low) * random[i]);
+        }
+        return tensor;
+    }
+
+    /** Random numbers from the bell curve with this mean and spread (standard deviation). */
+    public static <T extends Tensor> T normal(T tensor, double mean, double std) {
+        float[] random = Torch.randn(tensor.shape().sizes()).data();
+        float[] data = tensor.data();
+        for (int i = 0; i < data.length; i++) {
+            data[i] = (float) (mean + std * random[i]);
+        }
+        return tensor;
+    }
+
+    /** Every number the same. */
+    public static <T extends Tensor> T constant(T tensor, float value) {
+        Arrays.fill(tensor.data(), value);
+        return tensor;
+    }
+}

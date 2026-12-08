@@ -1,0 +1,304 @@
+package minitorch.nn;
+
+import java.util.Arrays;
+
+import minitorch.Shape;
+import minitorch.Tensor;
+import minitorch.Threads;
+import minitorch.Torch;
+
+/**
+ * The calculations of the layers, as plain functions of tensors (PyTorch: {@code torch.nn.functional}, often
+ * imported as {@code F}). A layer class holds the weights; the function here does the work.
+ */
+public final class Functional {
+    private Functional() {
+    }
+
+    public static Tensor relu(Tensor x) {
+        return x.relu();
+    }
+
+    public static Tensor tanh(Tensor x) {
+        return x.tanh();
+    }
+
+    public static Tensor sigmoid(Tensor x) {
+        return x.sigmoid();
+    }
+
+    public static Tensor softmax(Tensor x, int dim) {
+        return x.softmax(dim);
+    }
+
+    public static Tensor logSoftmax(Tensor x, int dim) {
+        return x.logSoftmax(dim);
+    }
+
+    /** x . W^T + b, with W of shape (out, in); b may be null. */
+    public static Tensor linear(Tensor x, Tensor weight, Tensor bias) {
+        if (x.dim() == 0 || x.size(-1) != weight.size(1)) {
+            throw new IllegalArgumentException("a Linear layer for " + weight.size(1) + " numbers got the shape "
+                                               + x.shape());
+        }
+        Tensor out = x.matmul(weight.t());
+        return bias == null ? out : out.add(bias);
+    }
+
+    /** The rows of {@code table} for these ids; the result has the shape of the ids plus the row length. */
+    public static Tensor embedding(int[] ids, int[] idsShape, Tensor table) {
+        if (Shape.of(idsShape).count() != ids.length) {
+            throw new IllegalArgumentException("the shape " + Shape.of(idsShape) + " does not hold " + ids.length
+                                               + " ids");
+        }
+        int[] shape = Arrays.copyOf(idsShape, idsShape.length + 1);
+        shape[idsShape.length] = table.size(1);
+        return table.indexSelect(0, ids).reshape(shape);
+    }
+
+    /** The mean of the squared differences. */
+    public static Tensor mseLoss(Tensor input, Tensor target) {
+        if (!input.shape().equals(target.shape())) {
+            throw new IllegalArgumentException("mseLoss needs two tensors of one shape, got " + input.shape() + " and "
+                                               + target.shape());
+        }
+        Tensor difference = input.sub(target);
+        return difference.mul(difference).mean();
+    }
+
+    /** {@link #crossEntropy(Tensor, int[], int)} that leaves out rows whose target is -100, as PyTorch does. */
+    public static Tensor crossEntropy(Tensor scores, int[] targets) {
+        return crossEntropy(scores, targets, -100);
+    }
+
+    /**
+     * The mean over the rows of -log(probability of the right class), from raw scores of shape (rows, classes).
+     * Worked out as log(sum of e^score) - score of the right class, with the biggest score taken off first, so that
+     * nothing overflows. The gradient of a row is (probabilities - 1 at the right class) / rows counted. Rows whose
+     * target is {@code ignoreIndex} are not counted; with no row counted the loss is NaN, as in PyTorch.
+     */
+    public static Tensor crossEntropy(Tensor scores, int[] targets, int ignoreIndex) {
+        if (scores.dim() != 2 || scores.size(0) != targets.length) {
+            throw new IllegalArgumentException("crossEntropy needs scores of shape (rows, classes) and one target per "
+                                               + "row; got " + scores.shape() + " and " + targets.length
+                                               + " targets (reshape a longer shape to two axes first)");
+        }
+        int rows = scores.size(0);
+        int classes = scores.size(1);
+        int[] right = targets.clone();
+        float[] x = scores.data();
+        double[] logTotals = new double[rows];
+        double total = 0;
+        int counted = 0;
+        for (int r = 0; r < rows; r++) {
+            if (right[r] == ignoreIndex) {
+                continue;
+            }
+            if (right[r] < 0 || right[r] >= classes) {
+                throw new IndexOutOfBoundsException("target " + right[r] + " in row " + r + ", but there are "
+                                                    + classes + " classes");
+            }
+            float top = Float.NEGATIVE_INFINITY;
+            for (int c = 0; c < classes; c++) {
+                top = Math.max(top, x[r * classes + c]);
+            }
+            double sum = 0;
+            for (int c = 0; c < classes; c++) {
+                sum += Math.exp(x[r * classes + c] - top);
+            }
+            logTotals[r] = top + Math.log(sum);
+            total += logTotals[r] - x[r * classes + right[r]];
+            counted++;
+        }
+        final int count = counted;
+        float loss = count == 0 ? Float.NaN : (float) (total / count);
+        return Tensor.result(new float[] {loss}, Shape.of(), new Tensor[] {scores}, g -> {
+            float[] back = new float[x.length];
+            for (int r = 0; r < rows; r++) {
+                if (right[r] == ignoreIndex) {
+                    continue;
+                }
+                for (int c = 0; c < classes; c++) {
+                    double probability = Math.exp(x[r * classes + c] - logTotals[r]);
+                    back[r * classes + c] = (float) (g[0] * (probability - (c == right[r] ? 1.0 : 0.0)) / count);
+                }
+            }
+            return new float[][] {back};
+        });
+    }
+
+    /** In training: each number becomes 0 with chance p, the others are scaled by 1 / (1 - p). Otherwise: x itself. */
+    public static Tensor dropout(Tensor x, float p, boolean training) {
+        if (!training || p == 0f) {
+            return x;
+        }
+        Tensor mask = Torch.rand(x.shape().sizes());
+        float[] keep = mask.data();
+        float scale = p >= 1f ? 0f : 1f / (1f - p);
+        for (int i = 0; i < keep.length; i++) {
+            keep[i] = keep[i] >= p ? scale : 0f;
+        }
+        return x.mul(mask);
+    }
+
+    // ----- images: tensors of shape (batch, channels, height, width)
+
+    /**
+     * A 2-D convolution (PyTorch: {@code F.conv2d}). A small window (the kernel) slides over each image; at every
+     * place, the output is the weighted sum of the numbers under the window, one sum for each output channel. The
+     * weight has shape (out channels, in channels, kernel height, kernel width); bias may be null. {@code padding}
+     * adds that many rows and columns of zeros on every side; {@code stride} is how far the window moves each time.
+     *
+     * <p>How: the numbers under each window are laid out as one row ({@link #patches}); then all the sums are one
+     * matrix product, rows times the weights. The gradients follow from those two steps.
+     */
+    public static Tensor conv2d(Tensor x, Tensor weight, Tensor bias, int stride, int padding) {
+        image(x, "conv2d");
+        if (weight.dim() != 4 || x.size(1) != weight.size(1)) {
+            throw new IllegalArgumentException("a convolution for " + (weight.dim() == 4 ? weight.size(1) : "?")
+                                               + " channels got the shape " + x.shape());
+        }
+        int outChannels = weight.size(0);
+        int outHeight = outSize(x.size(2), weight.size(2), stride, padding);
+        int outWidth = outSize(x.size(3), weight.size(3), stride, padding);
+        Tensor rows = patches(x, weight.size(2), weight.size(3), stride, padding);  // (batch, places, in * kh * kw)
+        Tensor sums = rows.matmul(weight.reshape(outChannels, -1).t());              // (batch, places, out)
+        Tensor out = sums.transpose(1, 2).reshape(x.size(0), outChannels, outHeight, outWidth);
+        return bias == null ? out : out.add(bias.reshape(1, outChannels, 1, 1));
+    }
+
+    /**
+     * For every place the window stops at, the numbers under it as one row: channel after channel, row after row.
+     * The result has shape (batch, places, channels * kernel height * kernel width). Outside the image the numbers
+     * are 0 (the padding). Going back, each number of the image collects the gradients of all the windows it was in.
+     */
+    static Tensor patches(Tensor x, int kernelHeight, int kernelWidth, int stride, int padding) {
+        int batch = x.size(0);
+        int channels = x.size(1);
+        int height = x.size(2);
+        int width = x.size(3);
+        int outHeight = outSize(height, kernelHeight, stride, padding);
+        int outWidth = outSize(width, kernelWidth, stride, padding);
+        int places = outHeight * outWidth;
+        int rowLength = channels * kernelHeight * kernelWidth;
+        float[] in = x.data();
+        float[] rows = new float[batch * places * rowLength];
+        Threads.parallelFor(batch * places, Math.max(1, Threads.PIECE / rowLength), (start, end) -> {
+            for (int r = start; r < end; r++) {
+                int image = r / places;
+                int top = (r % places) / outWidth * stride - padding;
+                int left = (r % places) % outWidth * stride - padding;
+                int to = r * rowLength;
+                for (int c = 0; c < channels; c++) {
+                    for (int i = 0; i < kernelHeight; i++) {
+                        for (int j = 0; j < kernelWidth; j++, to++) {
+                            int y = top + i;
+                            int col = left + j;
+                            if (y >= 0 && y < height && col >= 0 && col < width) {
+                                rows[to] = in[((image * channels + c) * height + y) * width + col];
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        return Tensor.result(rows, Shape.of(batch, places, rowLength), new Tensor[] {x}, g -> {
+            float[] back = new float[in.length];
+            Threads.parallelFor(batch, 1, (start, end) -> {  // one image per piece: no two threads write one number
+                for (int r = start * places; r < end * places; r++) {
+                    int image = r / places;
+                    int top = (r % places) / outWidth * stride - padding;
+                    int left = (r % places) % outWidth * stride - padding;
+                    int from = r * rowLength;
+                    for (int c = 0; c < channels; c++) {
+                        for (int i = 0; i < kernelHeight; i++) {
+                            for (int j = 0; j < kernelWidth; j++, from++) {
+                                int y = top + i;
+                                int col = left + j;
+                                if (y >= 0 && y < height && col >= 0 && col < width) {
+                                    back[((image * channels + c) * height + y) * width + col] += g[from];
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+            return new float[][] {back};
+        });
+    }
+
+    /**
+     * The biggest number under each window (PyTorch: {@code F.max_pool2d}): a smaller image that keeps the strongest
+     * signal of each neighbourhood. The padding counts as "smaller than everything". Going back, the gradient of
+     * each output goes to the one number that was the biggest (the first one on a tie).
+     */
+    public static Tensor maxPool2d(Tensor x, int kernelSize, int stride, int padding) {
+        image(x, "maxPool2d");
+        if (padding * 2 > kernelSize) {
+            throw new IllegalArgumentException("the padding can be at most half the kernel size, as in PyTorch");
+        }
+        int planes = x.size(0) * x.size(1);
+        int height = x.size(2);
+        int width = x.size(3);
+        int outHeight = outSize(height, kernelSize, stride, padding);
+        int outWidth = outSize(width, kernelSize, stride, padding);
+        float[] in = x.data();
+        float[] best = new float[planes * outHeight * outWidth];
+        int[] places = new int[best.length];
+        Threads.parallelFor(planes, Math.max(1, Threads.PIECE / Math.max(1, height * width)), (start, end) -> {
+            for (int p = start; p < end; p++) {
+                for (int oy = 0; oy < outHeight; oy++) {
+                    for (int ox = 0; ox < outWidth; ox++) {
+                        int at = -1;
+                        for (int i = 0; i < kernelSize; i++) {
+                            int y = oy * stride - padding + i;
+                            if (y < 0 || y >= height) {
+                                continue;
+                            }
+                            for (int j = 0; j < kernelSize; j++) {
+                                int col = ox * stride - padding + j;
+                                if (col < 0 || col >= width) {
+                                    continue;
+                                }
+                                int here = (p * height + y) * width + col;
+                                if (at < 0 || in[here] > in[at]) {
+                                    at = here;
+                                }
+                            }
+                        }
+                        int to = (p * outHeight + oy) * outWidth + ox;
+                        places[to] = at;
+                        best[to] = in[at];
+                    }
+                }
+            }
+        });
+        return Tensor.result(best, Shape.of(x.size(0), x.size(1), outHeight, outWidth), new Tensor[] {x}, g -> {
+            float[] back = new float[in.length];
+            for (int i = 0; i < g.length; i++) {
+                back[places[i]] += g[i];
+            }
+            return new float[][] {back};
+        });
+    }
+
+    /** How many places a window of this size has along one side: floor((size + 2 * padding - kernel) / stride) + 1. */
+    static int outSize(int size, int kernel, int stride, int padding) {
+        if (kernel < 1 || stride < 1 || padding < 0) {
+            throw new IllegalArgumentException("the kernel and the stride must be at least 1, the padding at least 0");
+        }
+        int room = size + 2 * padding - kernel;
+        if (room < 0) {
+            throw new IllegalArgumentException("a window of " + kernel + " does not fit in " + size + " with padding "
+                                               + padding);
+        }
+        return room / stride + 1;
+    }
+
+    private static void image(Tensor x, String who) {
+        if (x.dim() != 4) {
+            throw new IllegalArgumentException(who + " needs the shape (batch, channels, height, width); got "
+                                               + x.shape() + " (for one image, add a batch axis: unsqueeze(0))");
+        }
+    }
+}
