@@ -34,8 +34,8 @@ public final class Init {
     }
 
     /** Every number the same. */
-    public static <T extends Tensor> T constant(T tensor, float value) {
-        Arrays.fill(tensor.data(), value);
+    public static <T extends Tensor> T constant(T tensor, double value) {
+        Arrays.fill(tensor.data(), (float) value);
         return tensor;
     }
 }

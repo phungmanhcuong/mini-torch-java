@@ -27,9 +27,10 @@ import java.util.Set;
  *
  * The numbers sit in one flat array, row after row (the last index changes fastest), as in PyTorch and NumPy.
  *
- * <p>What differs from PyTorch: numbers are always 32-bit floats; an operation never shares memory with its input in
- * a way you can see, because no operation changes a tensor in place; whole numbers (token ids, class numbers) are
- * given as {@code int[]}.
+ * <p>What differs from PyTorch: numbers are always 32-bit floats, and whole numbers (token ids, class numbers) are
+ * given as {@code int[]}. No operation of this class changes a tensor's numbers. Only an optimizer and the
+ * weight-filling helpers do, by writing into {@link #data()}; a tensor made from a weight by reshape, flatten,
+ * unsqueeze, squeeze or detach reads the same array, so it sees such a change.
  */
 public class Tensor {
     /** Given a tensor's gradient, one gradient (or null) per parent. It must not change the gradient it is given. */
@@ -107,7 +108,7 @@ public class Tensor {
         @Override
         public void close() {
             if (before) {
-                GRADIENTS_ON.remove();  // back to the default (on), and nothing is left behind in a pooled thread
+                GRADIENTS_ON.remove();  // back to the default (on); the thread keeps no value of its own
             } else {
                 GRADIENTS_ON.set(Boolean.FALSE);
             }
@@ -363,20 +364,26 @@ public class Tensor {
         return result(y, shape, new Tensor[] {this}, g -> new float[][] {times(g, x, y, slope)});
     }
 
-    public Tensor add(float number) {
-        return unary(x -> x + number, (x, y) -> 1f);
+    // A plain number is taken as a double, so that a.mul(2.5) compiles, and used as a 32-bit float, as PyTorch does.
+
+    public Tensor add(double number) {
+        float n = (float) number;
+        return unary(x -> x + n, (x, y) -> 1f);
     }
 
-    public Tensor sub(float number) {
-        return unary(x -> x - number, (x, y) -> 1f);
+    public Tensor sub(double number) {
+        float n = (float) number;
+        return unary(x -> x - n, (x, y) -> 1f);
     }
 
-    public Tensor mul(float number) {
-        return unary(x -> x * number, (x, y) -> number);
+    public Tensor mul(double number) {
+        float n = (float) number;
+        return unary(x -> x * n, (x, y) -> n);
     }
 
-    public Tensor div(float number) {
-        return unary(x -> x / number, (x, y) -> 1f / number);
+    public Tensor div(double number) {
+        float n = (float) number;
+        return unary(x -> x / n, (x, y) -> 1f / n);
     }
 
     public Tensor neg() {
@@ -384,7 +391,8 @@ public class Tensor {
     }
 
     /** x to the power p. The slope is p times x to the power p - 1; for p = 0 it is 0 everywhere, as in PyTorch. */
-    public Tensor pow(float p) {
+    public Tensor pow(double power) {
+        float p = (float) power;
         return unary(x -> (float) Math.pow(x, p), (x, y) -> p == 0f ? 0f : p * (float) Math.pow(x, p - 1.0));
     }
 
@@ -408,10 +416,11 @@ public class Tensor {
 
     /**
      * 0 for a negative number, the number itself otherwise. The slope at 0 is 0, as in PyTorch. A NaN ("not a
-     * number", the result of a calculation that went wrong) stays a NaN, so that it is not hidden.
+     * number", the result of a calculation that went wrong) stays a NaN and has the slope 1, as in PyTorch, so
+     * that it is not hidden.
      */
     public Tensor relu() {
-        return unary(x -> x < 0f ? 0f : x, (x, y) -> x > 0f ? 1f : 0f);
+        return unary(x -> x <= 0f ? 0f : x, (x, y) -> x <= 0f ? 0f : 1f);
     }
 
     public Tensor tanh() {
@@ -542,6 +551,7 @@ public class Tensor {
     /** The axes from {@code startDim} on as one: (8, 16, 2, 2).flatten(1) is (8, 64). */
     public Tensor flatten(int startDim) {
         if (dim() == 0) {
+            axis(startDim);  // one number: only 0 and -1 are axes
             return reshape(1);
         }
         int start = shape.axis(startDim);
@@ -569,7 +579,24 @@ public class Tensor {
 
     /** Without the axis {@code dim} when its size is 1; unchanged otherwise, as in PyTorch. */
     public Tensor squeeze(int dim) {
+        if (dim() == 0) {
+            axis(dim);  // one number: 0 and -1 are allowed and change nothing
+            return this;
+        }
         return size(dim) == 1 ? reshape(shape.without(dim)) : this;
+    }
+
+    /** Without every axis of size 1: (1, 3, 1) becomes (3). */
+    public Tensor squeeze() {
+        int[] sizes = shape.sizesForReading();
+        int[] kept = new int[sizes.length];
+        int count = 0;
+        for (int size : sizes) {
+            if (size != 1) {
+                kept[count++] = size;
+            }
+        }
+        return count == sizes.length ? this : reshape(Arrays.copyOf(kept, count));
     }
 
     /** Swaps two axes, for example (batch, length, heads, 64) to (batch, heads, length, 64). */
@@ -583,12 +610,15 @@ public class Tensor {
         return permute(order);
     }
 
-    /** Rows become columns, for a tensor with two axes (PyTorch: {@code x.t()}, {@code x.T}). */
+    /**
+     * Rows become columns, for a tensor with two axes (PyTorch: {@code x.t()}). A tensor with fewer axes is
+     * returned as it is, and one with more is refused, as in PyTorch.
+     */
     public Tensor t() {
-        if (dim() != 2) {
-            throw new IllegalStateException("t() needs two axes; this tensor has shape " + shape);
+        if (dim() > 2) {
+            throw new IllegalStateException("t() takes at most two axes; this tensor has shape " + shape);
         }
-        return transpose(0, 1);
+        return dim() < 2 ? this : transpose(0, 1);
     }
 
     /** The axes in a new order: axis i of the result is axis order[i] of this tensor. */
@@ -618,7 +648,7 @@ public class Tensor {
      * PyTorch is {@code x.slice(1, 1, 3)}. The gradient of the part that was left out is 0.
      */
     public Tensor slice(int dim, int start, int end) {
-        Axis axis = axis(dim);
+        Axis axis = axisOf(shape, shape.axis(dim));
         if (start < 0 || end > axis.along || start > end) {
             throw new IndexOutOfBoundsException("slice " + start + ".." + end + " of an axis of size " + axis.along);
         }
@@ -639,10 +669,11 @@ public class Tensor {
 
     /**
      * The entries given by number along one axis, in the order given (PyTorch: {@code x.index_select(dim, index)};
-     * for the first axis, {@code x[index]}). An entry picked twice gets both gradients.
+     * for the first axis, {@code x[index]} with numbers from 0 up). An entry picked twice gets both gradients.
+     * A negative number is refused, as index_select does.
      */
     public Tensor indexSelect(int dim, int[] index) {
-        Axis axis = axis(dim);
+        Axis axis = axisOf(shape, shape.axis(dim));
         for (int at : index) {
             if (at < 0 || at >= axis.along) {
                 throw new IndexOutOfBoundsException("index " + at + " on an axis of size " + axis.along);
@@ -752,6 +783,11 @@ public class Tensor {
         });
     }
 
+    /** The sums along one axis, which is then gone (PyTorch: {@code x.sum(dim)}). */
+    public Tensor sum(int dim) {
+        return sum(dim, false);
+    }
+
     /** The mean of every number. */
     public Tensor mean() {
         return sum().div((float) data.length);
@@ -759,7 +795,11 @@ public class Tensor {
 
     /** The means along one axis. */
     public Tensor mean(int dim, boolean keepDim) {
-        return sum(dim, keepDim).div((float) size(dim));
+        return sum(dim, keepDim).div(axis(dim).along);
+    }
+
+    public Tensor mean(int dim) {
+        return mean(dim, false);
     }
 
     // ----- the biggest number
@@ -776,20 +816,31 @@ public class Tensor {
         return result(new float[] {top}, Shape.of(), new Tensor[] {this}, g -> {
             int ties = 0;
             for (float value : data) {
-                if (value == top) {
+                if (isTop(value, top)) {
                     ties++;
                 }
             }
             float[] back = new float[data.length];
             for (int i = 0; i < back.length; i++) {
-                back[i] = data[i] == top ? g[0] / ties : 0f;
+                back[i] = isTop(data[i], top) ? g[0] / ties : 0f;
             }
             return new float[][] {back};
         });
     }
 
+    /** Whether a number is the biggest one: equal to it, or a NaN when the biggest is a NaN. */
+    private static boolean isTop(float value, float top) {
+        return value == top || (Float.isNaN(top) && Float.isNaN(value));
+    }
+
+    /** The biggest number along one axis, which is then gone. */
+    public Tensor max(int dim) {
+        return max(dim, false);
+    }
+
     /**
-     * The biggest number along one axis (PyTorch: {@code x.max(dim).values}). The gradient goes to the place that
+     * The biggest number along one axis (PyTorch: {@code x.max(dim).values}; PyTorch's max(dim) gives the values
+     * and the places together, here the places come from {@link #argmax(int)}). The gradient goes to the place that
      * {@link #argmax(int)} names: the first one on a tie.
      */
     public Tensor max(int dim, boolean keepDim) {
@@ -930,7 +981,14 @@ public class Tensor {
 
     // ----- helpers
 
+    /** The loops along an axis. One number (shape ()) counts as an axis of size 1 named 0 or -1, as in PyTorch. */
     private Axis axis(int dim) {
+        if (shape.rank() == 0) {
+            if (dim != 0 && dim != -1) {
+                throw new IndexOutOfBoundsException("no axis " + dim + " in one number (only 0 and -1)");
+            }
+            return new Axis(-1, 1, 1, 1);
+        }
         return axisOf(shape, shape.axis(dim));
     }
 
@@ -947,6 +1005,9 @@ public class Tensor {
     }
 
     private Shape reduced(Axis axis, boolean keepDim) {
+        if (axis.at < 0) {
+            return shape;  // one number stays one number
+        }
         return keepDim ? shape.with(axis.at, 1) : shape.without(axis.at);
     }
 

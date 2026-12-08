@@ -22,17 +22,24 @@ public class Conv2d extends Module {
     }
 
     public Conv2d(int inChannels, int outChannels, int kernelSize, int stride, int padding) {
-        this(inChannels, outChannels, kernelSize, kernelSize, stride, padding, true);
+        this(inChannels, outChannels, kernelSize, stride, padding, true);
     }
 
+    /** A square kernel, with or without a bias. */
+    public Conv2d(int inChannels, int outChannels, int kernelSize, int stride, int padding, boolean bias) {
+        this(inChannels, outChannels, kernelSize, kernelSize, stride, padding, bias);
+    }
+
+    /** A kernel that need not be square: its height, then its width. */
     public Conv2d(int inChannels, int outChannels, int kernelHeight, int kernelWidth, int stride, int padding,
-                  boolean withBias) {
+                  boolean bias) {
         Functional.outSize(kernelHeight, kernelHeight, stride, padding);  // refuses a kernel, stride or padding
         Functional.outSize(kernelWidth, kernelWidth, stride, padding);    // that makes no sense
-        double bound = 1.0 / Math.sqrt((double) inChannels * kernelHeight * kernelWidth);
+        double inputs = (double) inChannels * kernelHeight * kernelWidth;
+        double bound = inputs > 0 ? 1.0 / Math.sqrt(inputs) : 0.0;  // no inputs: start at 0, as PyTorch does
         weight = registerParameter("weight", Init.uniform(
             new Parameter(Tensor.zeros(outChannels, inChannels, kernelHeight, kernelWidth)), -bound, bound));
-        bias = withBias
+        this.bias = bias
             ? registerParameter("bias", Init.uniform(new Parameter(Tensor.zeros(outChannels)), -bound, bound))
             : null;
         this.stride = stride;

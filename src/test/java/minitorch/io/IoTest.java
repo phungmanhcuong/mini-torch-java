@@ -107,6 +107,22 @@ class IoTest {
                 "{\"a\":")) {
             assertThrows(IllegalArgumentException.class, () -> Safetensors.load(file(header, four)), header);
         }
+        // What Python's safetensors refuses too (checked with safetensors 0.7.0): bytes that belong to no tensor,
+        // two tensors in one place, a gap, three numbers for a place. Tensors listed out of order are fine.
+        byte[] eight = new byte[8];
+        byte[] twelve = new byte[12];
+        String a04 = "\"a\":{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":[0,4]}";
+        assertThrows(IllegalArgumentException.class, () -> Safetensors.load(file("{" + a04 + "}", eight)));
+        assertThrows(IllegalArgumentException.class, () -> Safetensors.load(file(
+            "{" + a04 + ",\"b\":{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":[0,4]}}", new byte[4])));
+        assertThrows(IllegalArgumentException.class, () -> Safetensors.load(file(
+            "{" + a04 + ",\"b\":{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":[8,12]}}", twelve)));
+        assertThrows(IllegalArgumentException.class, () -> Safetensors.load(file(
+            "{\"a\":{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":[0,4,8]}}", eight)));
+        assertThrows(IllegalArgumentException.class, () -> Safetensors.load(file(
+            "{\"a\":{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":[0]}}", new byte[4])));
+        assertEquals(List.of("b", "a"), new ArrayList<>(Safetensors.load(file(
+            "{\"b\":{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":[4,8]}," + a04 + "}", eight)).keySet()));
         Path shortFile = folder.resolve("short");
         Files.write(shortFile, new byte[] {1, 2, 3});
         assertThrows(IllegalArgumentException.class, () -> Safetensors.load(shortFile));
@@ -154,7 +170,9 @@ class IoTest {
     @Test
     void textThatIsNotJsonIsRefused() {
         for (String text : List.of("", "{", "[1,", "{\"a\" 1}", "{a: 1}", "\"open", "tru", "1 2", "[1,]", "\"\\q\"",
-                                   "\"\\u12\"", "\"\\uzzzz\"", "{\"a\":1,}", "-", "\"a\\")) {
+                                   "\"\\u12\"", "\"\\uzzzz\"", "{\"a\":1,}", "-", "\"a\\",
+                                   "+1", ".5", "1.", "01", "1e309", "-1e309", "1e", "\"a\nb\"", "\"\\u+041\"",
+                                   "\"\\u-001\"", "Infinity", "NaN")) {
             assertThrows(IllegalArgumentException.class, () -> Json.parse(text), text);
         }
     }

@@ -17,11 +17,11 @@ public class Linear extends Module {
         this(inFeatures, outFeatures, true);
     }
 
-    public Linear(int inFeatures, int outFeatures, boolean withBias) {
-        double bound = 1.0 / Math.sqrt(inFeatures);
+    public Linear(int inFeatures, int outFeatures, boolean bias) {
+        double bound = inFeatures > 0 ? 1.0 / Math.sqrt(inFeatures) : 0.0;  // no inputs: start at 0, as PyTorch does
         weight = registerParameter("weight", Init.uniform(new Parameter(Tensor.zeros(outFeatures, inFeatures)),
                                                           -bound, bound));
-        bias = withBias
+        this.bias = bias
             ? registerParameter("bias", Init.uniform(new Parameter(Tensor.zeros(outFeatures)), -bound, bound))
             : null;
     }

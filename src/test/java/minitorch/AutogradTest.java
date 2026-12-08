@@ -172,6 +172,32 @@ class AutogradTest {
         assertEquals(4f, rows.max(1, false).data()[1]);
     }
 
+    /** PyTorch 2.10: relu(nan) has the gradient 1; [nan, 1].max() sends its gradient to the NaN: [1, 0]. */
+    @Test
+    void aNanKeepsItsGradient() {
+        Tensor x = leaf(Float.NaN);
+        x.relu().sum().backward();
+        assertArrayEquals(new float[] {1f}, x.grad().data());
+        Tensor y = leaf(Float.NaN, 1f);
+        y.max().backward();
+        assertArrayEquals(new float[] {1f, 0f}, y.grad().data());
+    }
+
+    /** One number has the axes 0 and -1 only, as in PyTorch. */
+    @Test
+    void oneNumberHasOnlyTheAxesZeroAndMinusOne() {
+        Tensor one = Tensor.scalar(5f);
+        assertEquals(0, one.argmax(0)[0]);
+        assertEquals(Shape.of(1), one.unsqueeze(0).shape());
+        assertEquals(Shape.of(1), one.flatten(0).shape());
+        assertThrows(IndexOutOfBoundsException.class, () -> one.flatten(2));
+        assertThrows(IndexOutOfBoundsException.class, () -> one.sum(1));
+        assertThrows(IndexOutOfBoundsException.class, () -> one.squeeze(1));
+        assertThrows(IndexOutOfBoundsException.class, () -> one.softmax(-2));
+        assertThrows(IndexOutOfBoundsException.class, () -> one.slice(0, 0, 1));
+        assertThrows(IllegalStateException.class, () -> Torch.zeros(2, 2, 2).t());
+    }
+
     @Test
     void makingTensors() {
         float[] numbers = {1f, 2f, 3f, 4f};
@@ -181,7 +207,9 @@ class AutogradTest {
         assertEquals(Shape.of(2, 2), Torch.tensor(new float[][] {{1, 2}, {3, 4}}).shape());
         assertThrows(IllegalArgumentException.class, () -> Torch.tensor(new float[][] {{1, 2}, {3}}));
         assertArrayEquals(new float[] {1f, 1f, 1f}, Torch.ones(3).data());
-        assertArrayEquals(new float[] {7f, 7f}, Torch.full(7f, 2).data());
+        assertArrayEquals(new float[] {7f, 7f}, Torch.full(new int[] {2}, 7.0).data());
+        assertEquals(Shape.of(2, 3), Torch.full(new int[] {2, 3}, 5).shape(), "the shape first, as in PyTorch");
+        assertArrayEquals(new float[] {2.5f, 5f}, Torch.tensor(1f, 2f).mul(2.5).data(), "a plain decimal number");
         assertArrayEquals(new float[] {0f, 1f, 2f, 3f}, Torch.arange(4).data());
         assertEquals(3, Torch.zeros(2, 3).size(-1));
         assertEquals(2, Torch.zeros(2, 3).dim());

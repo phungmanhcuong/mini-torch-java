@@ -28,18 +28,18 @@ public class BatchNorm2d extends Module {
     private final float momentum;
 
     public BatchNorm2d(int numFeatures) {
-        this(numFeatures, 1e-5f, 0.1f);
+        this(numFeatures, 1e-5, 0.1);
     }
 
-    public BatchNorm2d(int numFeatures, float eps, float momentum) {
+    public BatchNorm2d(int numFeatures, double eps, double momentum) {
         channels = numFeatures;
         weight = registerParameter("weight", new Parameter(Torch.ones(numFeatures)));
         bias = registerParameter("bias", new Parameter(Torch.zeros(numFeatures)));
         runningMean = registerBuffer("running_mean", Torch.zeros(numFeatures));
         runningVar = registerBuffer("running_var", Torch.ones(numFeatures));
         numBatchesTracked = registerBuffer("num_batches_tracked", Tensor.scalar(0f));
-        this.eps = eps;
-        this.momentum = momentum;
+        this.eps = (float) eps;
+        this.momentum = (float) momentum;
     }
 
     @Override

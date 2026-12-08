@@ -128,6 +128,17 @@ class OpsTest {
         one("log_softmax_last", a -> a.logSoftmax(-1));
         one("log_softmax_mid_3d", a -> a.logSoftmax(1));
         one("log_softmax_big", a -> a.logSoftmax(-1));
+        one("one_number_sum_0", a -> a.sum(0));
+        one("one_number_mean_last_keep", a -> a.mean(-1, true));
+        one("one_number_max_0", a -> a.max(0));
+        one("one_number_softmax", a -> a.softmax(0));
+        one("one_number_log_softmax", a -> a.logSoftmax(-1));
+        one("one_number_squeeze", a -> a.squeeze(0));
+        one("one_number_t", Tensor::t);
+        one("one_axis_t", Tensor::t);
+        one("squeeze_all", Tensor::squeeze);
+        one("sum_1", a -> a.sum(1));
+        one("mean_1", a -> a.mean(1));
         OPERATIONS.put("chain", in -> in.get(0).matmul(in.get(1)).tanh().mul(in.get(2))
             .add(in.get(0).sum(1, true)).exp().mean(0, false));
         PLACES.put("argmax_all", a -> new int[] {a.argmax()});

@@ -7,6 +7,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,7 +26,8 @@ import minitorch.Tensor;
  *
  * The file is: 8 bytes holding the length of the header; the header, JSON text that gives each tensor's name, number
  * type, shape and place; then the numbers of all the tensors, one after another, lowest byte first. Unlike Python's
- * pickle files, reading one cannot run code.
+ * pickle files, reading one cannot run code. In Python, read and write these files with the {@code safetensors}
+ * package; {@code torch.load} does not read them.
  *
  * <p>Writing always uses 32-bit floats (F32). Reading also takes 64-bit floats and 32- and 64-bit whole numbers
  * (a file saved by PyTorch has those for counters) and turns them into 32-bit floats.
@@ -91,21 +93,36 @@ public final class Safetensors {
             throw new IllegalArgumentException(file + ": the header is not a JSON object");
         }
         Map<String, Tensor> tensors = new LinkedHashMap<>();
+        List<long[]> places = new ArrayList<>();
         for (Map.Entry<?, ?> entry : entries.entrySet()) {
             String name = (String) entry.getKey();
             if (name.equals("__metadata__")) {
                 continue;  // free text about the file, not a tensor
             }
             try {
-                tensors.put(name, tensor((Map<?, ?>) entry.getValue(), in, start, bytes.length));
+                tensors.put(name, tensor((Map<?, ?>) entry.getValue(), in, start, bytes.length, places));
             } catch (ClassCastException | NullPointerException | ArithmeticException e) {  // also: a size too big
                 throw new IllegalArgumentException(file + ": the header entry of " + name + " is not as expected", e);
             }
         }
+        // As the format asks: the tensors' places, in order, cover the numbers exactly: no gap, no overlap, no rest.
+        places.sort((a, b) -> Long.compare(a[0], b[0]));
+        long expected = 0;
+        for (long[] place : places) {
+            if (place[0] != expected) {
+                throw new IllegalArgumentException(file + ": the tensors' places overlap or leave a gap at byte "
+                                                   + expected);
+            }
+            expected = place[1];
+        }
+        if (expected != bytes.length - start) {
+            throw new IllegalArgumentException(file + ": " + (bytes.length - start - expected)
+                                               + " bytes after the last tensor belong to no tensor");
+        }
         return tensors;
     }
 
-    private static Tensor tensor(Map<?, ?> entry, ByteBuffer in, int start, int fileLength) {
+    private static Tensor tensor(Map<?, ?> entry, ByteBuffer in, int start, int fileLength, List<long[]> places) {
         String dtype = (String) entry.get("dtype");
         List<?> sizes = (List<?>) entry.get("shape");
         List<?> offsets = (List<?>) entry.get("data_offsets");
@@ -120,6 +137,9 @@ public final class Safetensors {
             default -> throw new IllegalArgumentException("the number type " + dtype + " is not supported (F32, F64, "
                                                           + "I32 and I64 are)");
         };
+        if (offsets.size() != 2) {
+            throw new IllegalArgumentException("a place is two numbers, begin and end; got " + offsets.size());
+        }
         long begin = whole(offsets.get(0));
         long end = whole(offsets.get(1));
         if (begin < 0 || end < begin || end > fileLength - start  // written so that a huge number cannot wrap around
@@ -128,6 +148,7 @@ public final class Safetensors {
                                                + " tensor of shape " + tensorShape + " in a file of " + fileLength
                                                + " bytes");
         }
+        places.add(new long[] {begin, end});
         float[] data = new float[tensorShape.count()];
         int at = (int) (start + begin);
         for (int i = 0; i < data.length; i++, at += width) {
@@ -143,7 +164,7 @@ public final class Safetensors {
 
     private static long whole(Object number) {
         double value = (Double) number;
-        if (value != Math.rint(value)) {
+        if (value != Math.rint(value) || Math.abs(value) > 9e15) {  // 9e15: above it a double skips whole numbers
             throw new IllegalArgumentException("a whole number was expected, got " + value);
         }
         return (long) value;

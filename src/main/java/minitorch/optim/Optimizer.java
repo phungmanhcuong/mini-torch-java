@@ -47,6 +47,9 @@ public abstract class Optimizer {
     }
 
     public void setLr(double lr) {
+        if (!(lr >= 0)) {
+            throw new IllegalArgumentException("the learning rate cannot be negative: " + lr);
+        }
         this.lr = lr;
     }
 }

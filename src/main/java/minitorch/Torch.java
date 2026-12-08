@@ -47,13 +47,13 @@ public final class Torch {
     }
 
     public static Tensor ones(int... shape) {
-        return full(1f, shape);
+        return full(shape, 1.0);
     }
 
-    /** Every number the same (PyTorch: {@code torch.full(shape, value)}). */
-    public static Tensor full(float value, int... shape) {
+    /** Every number the same: {@code Torch.full(new int[] {2, 3}, 5.0)} (PyTorch: {@code torch.full((2, 3), 5.0)}). */
+    public static Tensor full(int[] shape, double value) {
         Tensor filled = Tensor.zeros(shape);
-        Arrays.fill(filled.data(), value);
+        Arrays.fill(filled.data(), (float) value);
         return filled;
     }
 
