@@ -59,7 +59,10 @@ public final class Torch {
 
     /** 0, 1, 2, ..., end - 1. */
     public static Tensor arange(int end) {
-        float[] data = new float[Math.max(0, end)];
+        if (end < 0) {
+            throw new IllegalArgumentException("arange counts up from 0, so the end cannot be negative: " + end);
+        }
+        float[] data = new float[end];
         for (int i = 0; i < data.length; i++) {
             data[i] = i;
         }
@@ -86,7 +89,7 @@ public final class Torch {
         return random;
     }
 
-    /** 0, 1, ..., n - 1 in a random order (PyTorch: {@code torch.randperm(n)}). */
+    /** 0, 1, ..., n - 1 in a random order, as whole numbers (PyTorch: {@code torch.randperm(n)}, a tensor there). */
     public static synchronized int[] randperm(int n) {
         int[] order = new int[n];
         for (int i = 0; i < n; i++) {

@@ -45,12 +45,14 @@ public abstract class Module {
 
     /** Registers (or replaces) a smaller part under a name, and returns it. */
     protected final <T extends Module> T registerModule(String name, T module) {
+        free(name, children, module);
         children.put(checked(name), module);
         return module;
     }
 
     /** Registers (or replaces) a weight under a name, and returns it. */
     protected final Parameter registerParameter(String name, Parameter parameter) {
+        free(name, parameters, parameter);
         parameters.put(checked(name), parameter);
         return parameter;
     }
@@ -63,8 +65,21 @@ public abstract class Module {
         if (buffer.requiresGrad()) {
             throw new IllegalArgumentException("a buffer is not trained; " + name + " wants a gradient");
         }
+        free(name, buffers, buffer);
         buffers.put(checked(name), buffer);
         return buffer;
+    }
+
+    /** Refuses nothing-at-all, and a name that another kind of part already has (it would hide it in the state). */
+    private void free(String name, Map<String, ?> own, Object part) {
+        if (part == null) {
+            throw new IllegalArgumentException("there is nothing to register under \"" + name + "\"");
+        }
+        for (Map<String, ?> kind : List.of(parameters, buffers, children)) {
+            if (kind != own && kind.containsKey(name)) {
+                throw new IllegalArgumentException("the name \"" + name + "\" is already taken in this module");
+            }
+        }
     }
 
     private static String checked(String name) {
@@ -151,11 +166,8 @@ public abstract class Module {
      * Copies the numbers of {@code state} into the model's own weights and buffers. Every name of the model must be
      * there and no other, and every shape must fit (PyTorch: {@code load_state_dict(state)}, which is strict).
      */
-    public void loadStateDict(Map<String, Tensor> state) {
-        LoadResult result = loadStateDict(state, true);
-        if (!result.missing().isEmpty() || !result.unexpected().isEmpty()) {
-            throw new IllegalStateException("unreachable: a strict load returned " + result);
-        }
+    public LoadResult loadStateDict(Map<String, Tensor> state) {
+        return loadStateDict(state, true);
     }
 
     /**

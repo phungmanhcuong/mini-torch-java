@@ -160,6 +160,7 @@ class OptimTest {
         assertThrows(IllegalArgumentException.class, () -> new Adam(p, 0.01, 1.0, 0.999, 1e-8, 0.0));
         assertThrows(IllegalArgumentException.class, () -> new AdamW(p, -0.01));
         assertThrows(IllegalArgumentException.class, () -> new SGD(p, 0.01, -1.0, 0.0));
+        assertThrows(IllegalArgumentException.class, () -> new SGD(p, 0.01, -1.0));
         assertThrows(IllegalArgumentException.class, () -> new SGD(p, 0.01, 0.0, -1.0));
         assertThrows(IllegalArgumentException.class, () -> new SGD(p, 0.01).setLr(-1.0));
         assertThrows(IllegalArgumentException.class, () -> new SGD(p, 0.01).setLr(Double.NaN));

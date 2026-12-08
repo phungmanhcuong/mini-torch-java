@@ -15,6 +15,9 @@ public final class Init {
 
     /** Random numbers spread evenly from low to high. */
     public static <T extends Tensor> T uniform(T tensor, double low, double high) {
+        if (!(low <= high)) {
+            throw new IllegalArgumentException("uniform needs low <= high; got " + low + " and " + high);
+        }
         float[] random = Torch.rand(tensor.shape().sizes()).data();
         float[] data = tensor.data();
         for (int i = 0; i < data.length; i++) {
@@ -25,6 +28,9 @@ public final class Init {
 
     /** Random numbers from the bell curve with this mean and spread (standard deviation). */
     public static <T extends Tensor> T normal(T tensor, double mean, double std) {
+        if (!(std >= 0)) {
+            throw new IllegalArgumentException("the spread cannot be negative: " + std);
+        }
         float[] random = Torch.randn(tensor.shape().sizes()).data();
         float[] data = tensor.data();
         for (int i = 0; i < data.length; i++) {

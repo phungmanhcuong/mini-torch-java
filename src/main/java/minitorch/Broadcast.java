@@ -40,7 +40,7 @@ final class Broadcast {
         return steps;
     }
 
-    /** The numbers of an array of `shape`, repeated to fill `out`. The array itself when nothing is repeated. */
+    /** The numbers of an array of `shape`, repeated to fill `out`. The array itself when the two shapes are equal. */
     static float[] expand(float[] data, Shape from, Shape to) {
         if (from.equals(to)) {
             return data;

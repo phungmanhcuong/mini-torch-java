@@ -54,12 +54,14 @@ for (int step = 0; step < 500; step++) {
 }
 ```
 
-Both are cut from full programs: `inputs` holds the four pairs (0,0), (0,1), (1,0), (1,1) and `answers` holds
-0, 1, 1, 0. The whole Java program is [`Xor.java`](src/main/java/minitorch/examples/Xor.java).
+Both are cut from full programs: `inputs` has shape (4, 2) and holds the pairs (0,0), (0,1), (1,0), (1,1);
+`answers` has shape (4, 1), a column like the model's output, and holds 0, 1, 1, 0. The whole Java program is [`Xor.java`](src/main/java/minitorch/examples/Xor.java).
 
 Two things Java makes you write that Python does not. A layer is registered under its name
 (`registerModule("hidden", ...)`): PyTorch notices a layer at the moment it is stored in `self.hidden`, and Java
-has no such hook. And a model is called with `net.forward(x)`, because Java has no `net(x)`.
+has no such hook. A layer you forget to register still runs in `forward()`, but `parameters()`, `eval()` and
+`stateDict()` do not know it, so its weights are never trained. And a model is called with `net.forward(x)`,
+because Java has no `net(x)`.
 
 ## Run it
 
@@ -72,7 +74,7 @@ mvn test              # every test, twice: with Java's vector module and with pl
 ./run.sh Digits       # example 3: a small convolutional network reads handwritten digits
 ```
 
-What the examples print (on an Apple M1 Pro):
+What the examples print (on an Apple M1 Pro; of the digit reader, the last two of its six lines):
 
 ```text
 y = 2.000 * x + 1.000   (the points were made with y = 2 * x + 1)
@@ -89,7 +91,8 @@ same 0.7 seconds for the same 225 steps on that machine. The model is tiny, so t
 | PyTorch | Here | Notes |
 |---|---|---|
 | `torch.tensor([[1., 2.], [3., 4.]])` | `Torch.tensor(new float[][] {{1, 2}, {3, 4}})` | |
-| `torch.zeros(2, 3)`, `ones`, `arange`, `randn`, `rand`, `randperm` | `Torch.zeros(2, 3)`, ... | |
+| `torch.zeros(2, 3)`, `ones`, `randn`, `rand` | `Torch.zeros(2, 3)`, ... | |
+| `torch.arange(5)`, `torch.randperm(5)` | `Torch.arange(5)`, `Torch.randperm(5)` | `randperm` gives an `int[]` |
 | `torch.full((2, 3), 5.0)` | `Torch.full(new int[] {2, 3}, 5.0)` | the shape, then the value |
 | `torch.manual_seed(0)` | `Torch.manualSeed(0)` | same seed, same numbers on every run; not PyTorch's numbers |
 | `with torch.no_grad():` | `try (var off = Torch.noGrad()) { ... }` | Java's "try with a resource": gradients come back on at the closing `}`; `off` is not used inside |
@@ -98,22 +101,22 @@ same 0.7 seconds for the same 225 steps on that machine. The model is tiny, so t
 | `x.exp()`, `log`, `sqrt`, `abs`, `relu`, `tanh`, `sigmoid` | the same | |
 | `x.softmax(dim)`, `x.log_softmax(dim)` | `x.softmax(dim)`, `x.logSoftmax(dim)` | |
 | `x.sum()`, `x.sum(dim)`, `x.sum(dim, keepdim=True)`, `mean`, `max` | `x.sum()`, `x.sum(dim)`, `x.sum(dim, true)`, ... | `x.max(dim)` gives the values only; the places come from `x.argmax(dim)` |
-| `x.argmax(dim)` | `x.argmax(dim)` | gives an `int[]`, row after row |
-| `x.reshape(...)`, `flatten`, `unsqueeze`, `squeeze`, `transpose`, `t`, `permute` | the same | `x.T` and `x.view` are not there: use `t()` and `reshape` |
-| `x[:, 1:3]` | `x.slice(1, 1, 3)` | axis, start, end |
+| `x.argmax(dim)`, `x.argmax()` | `x.argmax(dim)`, `x.argmax()` | `argmax(dim)` gives an `int[]`: the places for the shape without that axis, listed row after row; `argmax()` gives one `int` |
+| `x.reshape(...)`, `flatten`, `unsqueeze`, `squeeze`, `transpose`, `t`, `permute` | the same | `x.view` is not there: use `reshape`. `x.T` is not there: use `t()` for two axes, `permute` for more |
+| `x[:, 1:3]` | `x.slice(1, 1, 3)` | the axis (counted from 0), the start (included), the end (not included) |
 | `x[index]`, `x.index_select(dim, index)` | `x.indexSelect(dim, index)` | `index` is an `int[]` of numbers from 0 up |
 | `torch.cat(tensors, dim)`, `torch.stack` | `Torch.cat(list, dim)`, `Torch.stack` | |
 | `x.shape`, `x.size(dim)`, `x.dim()`, `x.numel()`, `x.item()` | `x.shape()`, `x.size(dim)`, `x.dim()`, `x.numel()`, `x.item()` | |
-| `x.requires_grad_(True)`, `x.grad`, `x.detach()` | `x.requiresGrad(true)`, `x.grad()`, `x.detach()` | |
+| `x.requires_grad_(True)`, `x.grad`, `x.detach()` | `x.requiresGrad(true)`, `x.grad()`, `x.detach()` | `requiresGrad(true)` changes `x` itself and returns it |
 | `loss.backward()` | `loss.backward()` | |
 | `torch.nn.Module`, `Parameter`, `Sequential` | `Module`, `Parameter`, `Sequential` | |
 | `Linear`, `Embedding`, `LayerNorm`, `Dropout`, `ReLU`, `Tanh`, `Sigmoid`, `Flatten` | the same | |
 | `Conv2d`, `MaxPool2d`, `BatchNorm2d` | the same | |
-| `CrossEntropyLoss`, `MSELoss` | the same | the right classes are an `int[]` |
+| `CrossEntropyLoss`, `MSELoss` | the same | for `CrossEntropyLoss` the right classes are an `int[]`; `MSELoss` takes two tensors |
 | `torch.nn.functional` | `Functional` | |
 | `model.parameters()`, `named_parameters()`, `state_dict()`, `load_state_dict()`, `train()`, `eval()` | `parameters()`, `namedParameters()`, `stateDict()`, `loadStateDict()`, `train()`, `eval()` | the names in the state are PyTorch's |
 | `torch.nn.utils.clip_grad_norm_` | `Utils.clipGradNorm` | |
-| `torch.optim.SGD`, `Adam`, `AdamW`, `lr_scheduler.StepLR` | `SGD`, `Adam`, `AdamW`, `StepLR` | |
+| `torch.optim.SGD`, `Adam`, `AdamW`, `lr_scheduler.StepLR` | `SGD`, `Adam`, `AdamW`, `StepLR` | `SGD(parameters, lr, momentum, weightDecay)`: there is no dampening in between |
 | `TensorDataset`, `DataLoader` | the same | a batch is a `Tensor[]`; class numbers for `CrossEntropyLoss` must be an `int[]`, so `Digits.java` cuts its batches by hand |
 | `safetensors.torch.save_file(model.state_dict(), path)` | `Safetensors.save(model.stateDict(), path)` | the safetensors format, not the pickle format of `torch.save`; in Python, read it with `safetensors.torch.load_file` |
 
@@ -166,17 +169,23 @@ is 0. What arrives instead is rounding noise, around 0.0000001. Adam
 divides each gradient by its usual size, so it turns even that noise into full-size steps, and the bias wanders.
 The effect showed up as a puzzle: Java and PyTorch agreed for 20 steps and then drifted apart. A run of PyTorch with
 64-bit numbers settled it: Java was following the 64-bit run closely, and 32-bit PyTorch was the one drifting. With
-the bias removed (`bias=False`, the usual advice before BatchNorm), all three agree for all 225 steps.
+the bias removed (`bias=False`, the usual advice before BatchNorm), all three agree for all 225 steps. That is
+what was measured; by which path the wandering bias reached the loss of 32-bit PyTorch, we did not track down.
 
 ## What is left out
 
 - Only the CPU, only 32-bit floating-point numbers. Whole numbers (token ids, class numbers) are `int[]`.
-- No operation on tensors changes a tensor in place (`x.add_(1)` has no twin here). Only optimizers, gradient
-  clipping and the weight-filling helpers of `Init` change numbers that exist.
-- Gradients of gradients and hooks: no. A second `backward()` through the same calculation is allowed and adds to
-  the gradients; PyTorch refuses it unless you ask it to keep the graph.
+- No operation on tensors changes a tensor in place (`x.add_(1)` has no twin here). Numbers that exist are changed
+  only by training's own machinery: optimizers, gradient clipping, `backward()` and `zeroGrad()` (gradients), the
+  weight-filling helpers of `Init`, `loadStateDict`, and BatchNorm's running numbers.
+- Gradients of gradients and hooks: no.
+- Every `backward()` adds to the gradients that are there, as in PyTorch, which is why a training loop calls
+  `optimizer.zeroGrad()` each step. Unlike PyTorch, a second `backward()` through the same calculation is allowed;
+  PyTorch refuses it unless you ask it to keep the graph.
 - `Conv2d`: no dilation or groups. `MaxPool2d`: square kernels, no ceil mode. `LayerNorm`: over the last axis only.
-- Losses give the mean. `SGD` has no Nesterov momentum; `Adam` has no amsgrad.
+- Losses give the mean (no `reduction="sum"` or `"none"`). `SGD` has no dampening and no Nesterov momentum; `Adam`
+  has no amsgrad.
+- A layer needs at least one channel: `Conv2d` and `BatchNorm2d` refuse 0.
 - Starting weights use Java's random numbers. A seed gives the same weights on every run, but not the weights
   PyTorch makes from that seed. To start from the same weights, load them from a file.
 - Hundreds of other PyTorch operations.

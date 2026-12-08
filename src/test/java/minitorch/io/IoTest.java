@@ -123,6 +123,15 @@ class IoTest {
             "{\"a\":{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":[0]}}", new byte[4])));
         assertEquals(List.of("b", "a"), new ArrayList<>(Safetensors.load(file(
             "{\"b\":{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":[4,8]}," + a04 + "}", eight)).keySet()));
+        // An empty tensor may share its place with the start of another (safetensors 0.7.0 reads this file).
+        assertEquals(2, Safetensors.load(file("{" + a04 + ",\"e\":{\"dtype\":\"F32\",\"shape\":[0],\"data_offsets\":[0,0]}}",
+                                              new byte[4])).size());
+        assertThrows(IllegalArgumentException.class, () -> Safetensors.load(file("{\"__metadata__\":123," + a04 + "}", new byte[4])));
+        assertThrows(IllegalArgumentException.class,
+                     () -> Safetensors.load(file("{\"__metadata__\":{\"k\":1}," + a04 + "}", new byte[4])));
+        assertEquals(1, Safetensors.load(file("{\"__metadata__\":{\"k\":\"v\"}," + a04 + "}", new byte[4])).size());
+        assertThrows(IllegalArgumentException.class,
+                     () -> Safetensors.save(Map.of("__metadata__", Torch.zeros(1)), folder.resolve("m")));
         Path shortFile = folder.resolve("short");
         Files.write(shortFile, new byte[] {1, 2, 3});
         assertThrows(IllegalArgumentException.class, () -> Safetensors.load(shortFile));

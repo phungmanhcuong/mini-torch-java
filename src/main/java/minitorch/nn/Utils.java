@@ -23,7 +23,7 @@ public final class Utils {
         }
         double norm = Math.sqrt(squares);
         double scale = maxNorm / (norm + 1e-6);  // PyTorch adds the same tiny number, so a length of 0 divides safely
-        if (scale < 1.0) {
+        if (!(scale >= 1.0)) {  // also when the length is a NaN: then every gradient becomes a NaN, as in PyTorch
             for (Parameter parameter : parameters) {
                 if (parameter.grad() != null) {
                     float[] g = parameter.grad().data();
