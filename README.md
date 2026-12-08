@@ -73,7 +73,7 @@ What the examples print (on an Apple M1 Pro):
 
 ```text
 y = 2.000 * x + 1.000   (the points were made with y = 2 * x + 1)
-0 xor 0 = -0.001   0 xor 1 = 1.000   1 xor 0 = 1.000   1 xor 1 = 0.001
+0 xor 0 = -0.000   0 xor 1 = 1.000   1 xor 0 = 1.000   1 xor 1 = 0.000
 epoch 5: last loss 0.0496, test 351 of 360 right (97.5%)
 trained in 0.7 seconds
 ```
