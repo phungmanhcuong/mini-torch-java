@@ -25,7 +25,12 @@ public class Conv2d extends Module {
         this(inChannels, outChannels, kernelSize, stride, padding, true);
     }
 
-    /** A square kernel, with or without a bias. */
+    /** A square kernel, stride 1, no padding, with or without a bias. */
+    public Conv2d(int inChannels, int outChannels, int kernelSize, boolean bias) {
+        this(inChannels, outChannels, kernelSize, 1, 0, bias);
+    }
+
+    /** A square kernel, with or without a bias. (PyTorch has dilation and groups before the bias; here they are not.) */
     public Conv2d(int inChannels, int outChannels, int kernelSize, int stride, int padding, boolean bias) {
         this(inChannels, outChannels, kernelSize, kernelSize, stride, padding, bias);
     }

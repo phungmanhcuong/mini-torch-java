@@ -50,9 +50,10 @@ public class SGD extends Optimizer {
                 velocity[p] = new float[w.length];
             }
             for (int i = 0; i < w.length; i++) {
-                double slope = g[i] + weightDecay * w[i];
+                // weight decay is skipped at 0, so that an infinite weight times 0 does not make a NaN
+                double slope = weightDecay != 0.0 ? g[i] + weightDecay * w[i] : g[i];
                 if (momentum != 0.0) {
-                    slope = first ? slope : momentum * velocity[p][i] + slope;  // the first velocity is the gradient
+                    slope = first ? slope : momentum * velocity[p][i] + slope;  // the first velocity is the gradient (with its decay)
                     velocity[p][i] = (float) slope;
                 }
                 w[i] = (float) (w[i] - lr * slope);

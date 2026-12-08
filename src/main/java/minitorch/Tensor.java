@@ -18,8 +18,9 @@ import java.util.Set;
  * This class finds gradients the way PyTorch does ("automatic differentiation"), in a small way:
  *
  * <ol>
- *   <li>Every operation on tensors makes a new Tensor that keeps its inputs (its "parents") and a small function,
- *       {@link PassBack}. Given the new tensor's gradient, it returns a gradient for each parent: the chain rule,
+ *   <li>An operation on tensors makes a new Tensor that keeps its inputs (its "parents") and a small function,
+ *       {@link PassBack}. (Not when gradients are off or no input wants one; and squeeze, t and transpose hand back
+ *       the tensor itself when they have nothing to change, as PyTorch's do.) Given the new tensor's gradient, it returns a gradient for each parent: the chain rule,
  *       written out once for each operation.</li>
  *   <li>{@code loss.backward()} visits every tensor that led to the loss, from the loss back to the weights, and adds
  *       up the gradients that reach each one. A weight's gradient ends up in {@code weight.grad()}.</li>
@@ -30,7 +31,7 @@ import java.util.Set;
  * <p>What differs from PyTorch: numbers are always 32-bit floats, and whole numbers (token ids, class numbers) are
  * given as {@code int[]}. No operation of this class changes a tensor's numbers. Only an optimizer and the
  * weight-filling helpers do, by writing into {@link #data()}; a tensor made from a weight by reshape, flatten,
- * unsqueeze, squeeze, t or detach reads the same array, so it sees such a change.
+ * unsqueeze, squeeze or detach reads the same array, so it sees such a change. (transpose, t and permute copy.)
  */
 public class Tensor {
     /** Given a tensor's gradient, one gradient (or null) per parent. It must not change the gradient it is given. */
@@ -260,7 +261,9 @@ public class Tensor {
                 continue;
             }
             if (node.passBack == null) {  // a weight or an input: keep its gradient, always in an array of its own
-                node.grad = node.grad == null ? nodeGrad.clone() : plus(node.grad, nodeGrad);
+                if (node.requiresGrad) {  // not if it was switched off since the operation, as in PyTorch
+                    node.grad = node.grad == null ? nodeGrad.clone() : plus(node.grad, nodeGrad);
+                }
                 continue;
             }
             float[][] parentGrads = node.passBack.apply(nodeGrad);
@@ -361,7 +364,8 @@ public class Tensor {
     }
 
     public Tensor div(Tensor other) {
-        return binary(other, (a, b) -> a / b, (a, b) -> 1f / b, (a, b) -> -a / (b * b));
+        // the slope of b is -a / b / b, not -a / (b * b): b * b can overflow or round to 0 when the slope itself fits
+        return binary(other, (a, b) -> a / b, (a, b) -> 1f / b, (a, b) -> -a / b / b);
     }
 
     // ----- one tensor, number by number
@@ -590,7 +594,7 @@ public class Tensor {
         int[] sizes = Arrays.copyOf(shape.sizesForReading(), start + 1);
         sizes[start] = 1;
         for (int i = start; i < dim(); i++) {
-            sizes[start] *= size(i);
+            sizes[start] = Math.multiplyExact(sizes[start], size(i));  // refuses a size too big for an int
         }
         return reshape(sizes);
     }
@@ -746,7 +750,10 @@ public class Tensor {
         });
     }
 
-    /** Tensors joined along one axis they already have; every other size must be the same (PyTorch: torch.cat). */
+    /**
+     * Tensors joined along one axis they already have; every other size must be the same (PyTorch: torch.cat).
+     * PyTorch's old exception, that an empty tensor of shape (0) may be mixed in with any others, is not copied.
+     */
     public static Tensor cat(List<Tensor> tensors, int dim) {
         if (tensors.isEmpty()) {
             throw new IllegalArgumentException("cat needs at least one tensor");
@@ -946,7 +953,7 @@ public class Tensor {
     /**
      * Along one axis, numbers from 0 to 1 that add up to 1: e^x divided by the sum of e^x. The biggest number is
      * taken off first, so that e^x cannot overflow; in exact math the result is the same. (A number far below the
-     * biggest rounds to 0, and an infinite number gives NaN, as in PyTorch.)
+     * biggest rounds to 0; plus infinity, or minus infinity everywhere, gives NaN, as in PyTorch.)
      */
     public Tensor softmax(int dim) {
         Axis axis = axis(dim);

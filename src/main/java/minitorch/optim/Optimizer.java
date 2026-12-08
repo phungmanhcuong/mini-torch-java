@@ -14,7 +14,9 @@ import minitorch.nn.Parameter;
  * optimizer.step();       // move every weight a little, against its gradient
  * </pre>
  *
- * A weight without a gradient (it took no part in the loss) is left alone by {@code step()}, as in PyTorch.
+ * A weight without a gradient (it took no part in the loss) is left alone by {@code step()}, as in PyTorch. A weight
+ * that is in the list twice is moved twice per step; PyTorch warns about such a list, so give each weight once
+ * ({@code model.parameters()} does).
  */
 public abstract class Optimizer {
     protected final List<Parameter> parameters;

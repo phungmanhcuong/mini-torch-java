@@ -77,6 +77,22 @@ class DataTest {
         }
     }
 
+    @Test
+    void examplesWithDifferentNumbersOfTensorsAreRefused() {
+        Dataset ragged = new Dataset() {
+            @Override
+            public int size() {
+                return 2;
+            }
+
+            @Override
+            public Tensor[] get(int index) {
+                return index == 0 ? new Tensor[] {Torch.zeros(1), Torch.zeros(1)} : new Tensor[] {Torch.zeros(1)};
+            }
+        };
+        assertThrows(IllegalStateException.class, () -> new DataLoader(ragged, 2, false).iterator().next());
+    }
+
     private static List<Float> answers(DataLoader loader) {
         List<Float> seen = new ArrayList<>();
         for (Tensor[] batch : loader) {

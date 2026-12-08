@@ -50,6 +50,27 @@ public final class Functional {
         return bias == null ? out : out.add(bias);
     }
 
+    /** x . W^T, without a bias. */
+    public static Tensor linear(Tensor x, Tensor weight) {
+        return linear(x, weight, null);
+    }
+
+    /**
+     * The rows of {@code table} for ids given as a tensor of whole numbers (PyTorch: {@code F.embedding(ids, table)}).
+     * No gradient flows to the ids.
+     */
+    public static Tensor embedding(Tensor ids, Tensor table) {
+        float[] values = ids.data();
+        int[] whole = new int[values.length];
+        for (int i = 0; i < whole.length; i++) {
+            whole[i] = (int) values[i];
+            if (whole[i] != values[i]) {
+                throw new IllegalArgumentException("an id must be a whole number, got " + values[i]);
+            }
+        }
+        return embedding(whole, ids.shape().sizes(), table);
+    }
+
     /** The rows of {@code table} for these ids; the result has the shape of the ids plus the row length. */
     public static Tensor embedding(int[] ids, int[] idsShape, Tensor table) {
         if (Shape.of(idsShape).count() != ids.length) {
@@ -161,6 +182,20 @@ public final class Functional {
      * matrix product, rows times the weights. The gradients follow from those two steps.
      */
     public static Tensor conv2d(Tensor x, Tensor weight, Tensor bias, int stride, int padding) {
+        return convolve(x, weight, bias, stride, padding);
+    }
+
+    /** A convolution with stride 1 and no padding; bias may be null. */
+    public static Tensor conv2d(Tensor x, Tensor weight, Tensor bias) {
+        return convolve(x, weight, bias, 1, 0);
+    }
+
+    /** A convolution with stride 1, no padding and no bias. */
+    public static Tensor conv2d(Tensor x, Tensor weight) {
+        return convolve(x, weight, null, 1, 0);
+    }
+
+    private static Tensor convolve(Tensor x, Tensor weight, Tensor bias, int stride, int padding) {
         image(x, "conv2d");
         if (weight.dim() != 4 || x.size(1) != weight.size(1)) {
             throw new IllegalArgumentException("a convolution for " + (weight.dim() == 4 ? weight.size(1) : "?")

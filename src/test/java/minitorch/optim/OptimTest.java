@@ -152,6 +152,21 @@ class OptimTest {
         assertEquals(0.025, optimizer.lr());
     }
 
+    /** PyTorch 2.10: an infinite weight stays infinite after a step of SGD, Adam and AdamW without weight decay. */
+    @Test
+    void noWeightDecayLeavesAnInfiniteWeightAlone() {
+        for (int kind = 0; kind < 3; kind++) {
+            Parameter w = new Parameter(Tensor.scalar(Float.POSITIVE_INFINITY));
+            Optimizer optimizer = kind == 0 ? new SGD(List.of(w), 0.1) : kind == 1 ? new Adam(List.of(w), 0.1)
+                : new AdamW(List.of(w), 0.1, 0.9, 0.999, 1e-8, 0.0);
+            give(w, Tensor.scalar(1f));
+            optimizer.step();
+            assertEquals(Float.POSITIVE_INFINITY, w.item());
+        }
+        assertEquals(1e-3, new Adam(List.of(new Parameter(Tensor.zeros(1)))).lr());
+        assertEquals(1e-3, new AdamW(List.of(new Parameter(Tensor.zeros(1)))).lr());
+    }
+
     @Test
     void settingsThatMakeNoSenseAreRefused() {
         List<Parameter> p = List.of(new Parameter(Tensor.zeros(1)));

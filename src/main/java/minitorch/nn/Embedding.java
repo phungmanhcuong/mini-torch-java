@@ -20,15 +20,7 @@ public class Embedding extends Module {
      */
     @Override
     public Tensor forward(Tensor ids) {
-        float[] values = ids.data();
-        int[] whole = new int[values.length];
-        for (int i = 0; i < whole.length; i++) {
-            whole[i] = (int) values[i];
-            if (whole[i] != values[i]) {
-                throw new IllegalArgumentException("an id must be a whole number, got " + values[i]);
-            }
-        }
-        return forward(whole, ids.shape().sizes());
+        return Functional.embedding(ids, weight);
     }
 
     /** The rows for ids given as plain whole numbers, row after row, in this shape. */
