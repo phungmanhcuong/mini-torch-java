@@ -62,10 +62,10 @@ public abstract class Module {
      * BatchNorm layer, for example. Returns the tensor.
      */
     protected final Tensor registerBuffer(String name, Tensor buffer) {
+        free(name, buffers, buffer);
         if (buffer.requiresGrad()) {
             throw new IllegalArgumentException("a buffer is not trained; " + name + " wants a gradient");
         }
-        free(name, buffers, buffer);
         buffers.put(checked(name), buffer);
         return buffer;
     }

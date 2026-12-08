@@ -77,6 +77,10 @@ public final class Functional {
             throw new IllegalArgumentException("the shape " + Shape.of(idsShape) + " does not hold " + ids.length
                                                + " ids");
         }
+        if (table.dim() != 2) {
+            throw new IllegalArgumentException("an embedding table has two axes (ids, numbers per id); got "
+                                               + table.shape());
+        }
         int[] shape = Arrays.copyOf(idsShape, idsShape.length + 1);
         shape[idsShape.length] = table.size(1);
         return table.indexSelect(0, ids).reshape(shape);
@@ -99,8 +103,8 @@ public final class Functional {
 
     /**
      * The mean over the rows of -log(probability of the right class), from raw scores of shape (rows, classes).
-     * Worked out as log(sum of e^score) - score of the right class, with the biggest score taken off first, so that
-     * nothing overflows. The gradient of a row is (probabilities - 1 at the right class) / rows counted. Rows whose
+     * Worked out as log(sum of e^score) - score of the right class, with the biggest score taken off every score
+     * first, so that nothing overflows and small differences between huge scores are kept. The gradient of a row is (probabilities - 1 at the right class) / rows counted. Rows whose
      * target is {@code ignoreIndex} are not counted; with no row counted the loss is NaN, as in PyTorch.
      */
     public static Tensor crossEntropy(Tensor scores, int[] targets, int ignoreIndex) {
@@ -113,7 +117,8 @@ public final class Functional {
         int classes = scores.size(1);
         int[] right = targets.clone();
         float[] x = scores.data();
-        double[] logTotals = new double[rows];
+        float[] tops = new float[rows];
+        double[] logSums = new double[rows];  // kept apart from the top score: added to a huge score it would vanish
         double total = 0;
         int counted = 0;
         for (int r = 0; r < rows; r++) {
@@ -132,8 +137,9 @@ public final class Functional {
             for (int c = 0; c < classes; c++) {
                 sum += Math.exp(x[r * classes + c] - top);
             }
-            logTotals[r] = top + Math.log(sum);
-            total += logTotals[r] - x[r * classes + right[r]];
+            tops[r] = top;
+            logSums[r] = Math.log(sum);
+            total += logSums[r] - ((double) x[r * classes + right[r]] - top);
             counted++;
         }
         final int count = counted;
@@ -145,7 +151,7 @@ public final class Functional {
                     continue;
                 }
                 for (int c = 0; c < classes; c++) {
-                    double probability = Math.exp(x[r * classes + c] - logTotals[r]);
+                    double probability = Math.exp((double) x[r * classes + c] - tops[r] - logSums[r]);
                     back[r * classes + c] = (float) (g[0] * (probability - (c == right[r] ? 1.0 : 0.0)) / count);
                 }
             }

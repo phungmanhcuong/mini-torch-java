@@ -48,6 +48,9 @@ class DataTest {
         assertArrayEquals(new float[] {8f, 9f}, batches.get(2)[1].data());
         assertArrayEquals(new float[] {16f, 17f, 18f, 19f}, batches.get(2)[0].data());
         assertThrows(IllegalArgumentException.class, () -> new DataLoader(ten(), 0, false));
+        TensorDataset none = new TensorDataset(Torch.zeros(0, 4));
+        assertThrows(IllegalArgumentException.class, () -> new DataLoader(none, 2, true), "PyTorch refuses it too");
+        assertFalse(new DataLoader(none, 2).iterator().hasNext(), "without shuffling: no batches, as in PyTorch");
         DataLoader huge = new DataLoader(ten(), Integer.MAX_VALUE, false);
         assertEquals(1, huge.size(), "PyTorch: len(DataLoader(ds, batch_size=2**31 - 1)) is 1");
         assertEquals(10, huge.iterator().next()[1].numel());

@@ -104,6 +104,7 @@ class ModuleTest {
         Holder holder = new Holder();
         assertThrows(IllegalArgumentException.class, () -> holder.module("part", null));
         assertThrows(IllegalArgumentException.class, () -> holder.parameter("weight", null));
+        assertThrows(IllegalArgumentException.class, () -> holder.buffer("count", null));
         holder.parameter("x", new Parameter(Torch.zeros(1)));
         assertThrows(IllegalArgumentException.class, () -> holder.buffer("x", Torch.zeros(1)));
         assertThrows(IllegalArgumentException.class, () -> holder.module("x", new ReLU()));
@@ -295,6 +296,18 @@ class ModuleTest {
         assertEquals((float) Math.log(3), Functional.crossEntropy(scores, new int[] {7, 1}, 7).item(), 1e-6f,
                      "another number can mark the rows to leave out");
         assertThrows(IllegalArgumentException.class, () -> Functional.mseLoss(Torch.zeros(2), Torch.zeros(3)));
+        assertThrows(IllegalArgumentException.class,
+                     () -> Functional.embedding(new int[] {0, 1}, new int[] {2}, Torch.zeros(5, 4, 1)));
+    }
+
+    /** PyTorch 2.10: cross-entropy of the scores [1e18, 1e18] with class 0 is ln 2, with the gradient [-0.5, 0.5]. */
+    @Test
+    void hugeScoresKeepTheirSmallDifferences() {
+        Tensor scores = Torch.tensor(new float[] {1e18f, 1e18f}, 1, 2).requiresGrad(true);
+        Tensor loss = Functional.crossEntropy(scores, new int[] {0});
+        assertEquals((float) Math.log(2), loss.item(), 1e-6f);
+        loss.backward();
+        assertArrayEquals(new float[] {-0.5f, 0.5f}, scores.grad().data(), 1e-6f);
     }
 
     @Test

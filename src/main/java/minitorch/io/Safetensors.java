@@ -4,11 +4,13 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.CharBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,11 +58,15 @@ public final class Safetensors {
             offset = end;
         }
         header.append('}');
-        while (header.toString().getBytes(StandardCharsets.UTF_8).length % 8 != 0) {
-            header.append(' ');  // so that the numbers start at a multiple of 8 bytes
+        byte[] headerBytes = utf8(header);
+        while (headerBytes.length % 8 != 0) {
+            headerBytes = utf8(header.append(' '));  // so that the numbers start at a multiple of 8 bytes
         }
-        byte[] headerBytes = header.toString().getBytes(StandardCharsets.UTF_8);
-        ByteBuffer out = ByteBuffer.allocate(Math.toIntExact(8 + headerBytes.length + offset))
+        if (headerBytes.length > MAX_HEADER) {
+            throw new IllegalArgumentException("the names make a header of " + headerBytes.length
+                                               + " bytes; the format allows " + MAX_HEADER);
+        }
+        ByteBuffer out = ByteBuffer.allocate(Math.toIntExact(8L + headerBytes.length + offset))
             .order(ByteOrder.LITTLE_ENDIAN);
         out.putLong(headerBytes.length).put(headerBytes);
         for (Tensor tensor : tensors.values()) {
@@ -72,6 +78,16 @@ public final class Safetensors {
             Files.write(file, out.array());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Text as UTF-8 bytes; a name that is not proper text (half of a character pair) is refused, not replaced. */
+    private static byte[] utf8(CharSequence text) {
+        try {
+            ByteBuffer bytes = StandardCharsets.UTF_8.newEncoder().encode(CharBuffer.wrap(text));
+            return Arrays.copyOf(bytes.array(), bytes.limit());
+        } catch (CharacterCodingException e) {
+            throw new IllegalArgumentException("a tensor name is not proper text", e);
         }
     }
 
