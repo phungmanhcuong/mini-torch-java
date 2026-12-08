@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -183,6 +184,31 @@ class AutogradTest {
         assertArrayEquals(new float[] {1f, 0f}, y.grad().data());
     }
 
+    /** PyTorch 2.10: in z = x * y, a y that is told to want a gradient after z was made gets none. */
+    @Test
+    void wantingAGradientCountsFromThenOn() {
+        Tensor x = leaf(2f);
+        Tensor y = Torch.tensor(3f);
+        Tensor z = x.mul(y);
+        y.requiresGrad(true);
+        z.sum().backward();
+        assertNull(y.grad());
+        assertArrayEquals(new float[] {3f}, x.grad().data());
+        Tensor result = x.mul(2);
+        assertSame(result, result.requiresGrad(true), "already on: nothing changes, as in PyTorch");
+    }
+
+    /** PyTorch 2.10: relu at -1 and x**0 give the gradient 0 even when an infinite gradient arrives. */
+    @Test
+    void aZeroSlopeStaysZeroUnderAnInfiniteGradient() {
+        Tensor x = leaf(-1f, 1f);
+        x.relu().backward(Torch.tensor(Float.POSITIVE_INFINITY, 1f));
+        assertArrayEquals(new float[] {0f, 1f}, x.grad().data());
+        Tensor p = leaf(2f);
+        p.pow(0).backward(Torch.tensor(Float.POSITIVE_INFINITY));
+        assertArrayEquals(new float[] {0f}, p.grad().data());
+    }
+
     /** One number has the axes 0 and -1 only, as in PyTorch. */
     @Test
     void oneNumberHasOnlyTheAxesZeroAndMinusOne() {
@@ -195,6 +221,12 @@ class AutogradTest {
         assertThrows(IndexOutOfBoundsException.class, () -> one.squeeze(1));
         assertThrows(IndexOutOfBoundsException.class, () -> one.softmax(-2));
         assertThrows(IndexOutOfBoundsException.class, () -> one.slice(0, 0, 1));
+        assertEquals(Shape.of(), one.transpose(0, -1).shape());
+        assertEquals(5f, one.indexSelect(0, new int[] {0}).item());
+        assertThrows(IndexOutOfBoundsException.class, () -> one.indexSelect(0, new int[] {1}));
+        assertThrows(IndexOutOfBoundsException.class, () -> one.transpose(0, 1));
+        assertThrows(IllegalArgumentException.class, () -> Torch.arange(-3));
+        assertEquals(0, Shape.of(1_000_000, 1_000_000, 1_000_000, 0).count(), "PyTorch allows this shape too");
         assertThrows(IllegalStateException.class, () -> Torch.zeros(2, 2, 2).t());
     }
 

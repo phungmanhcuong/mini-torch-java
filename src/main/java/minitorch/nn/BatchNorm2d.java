@@ -32,6 +32,9 @@ public class BatchNorm2d extends Module {
     }
 
     public BatchNorm2d(int numFeatures, double eps, double momentum) {
+        if (numFeatures < 1) {
+            throw new IllegalArgumentException("BatchNorm2d needs at least one channel; got " + numFeatures);
+        }
         channels = numFeatures;
         weight = registerParameter("weight", new Parameter(Torch.ones(numFeatures)));
         bias = registerParameter("bias", new Parameter(Torch.zeros(numFeatures)));

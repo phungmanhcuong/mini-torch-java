@@ -34,6 +34,7 @@ import minitorch.Tensor;
  */
 public final class Safetensors {
     private static final long MAX_HEADER = 100_000_000L;  // the format's own limit
+    private static final String METADATA = "__metadata__";
 
     private Safetensors() {
     }
@@ -43,6 +44,9 @@ public final class Safetensors {
         StringBuilder header = new StringBuilder("{");
         long offset = 0;
         for (Map.Entry<String, ? extends Tensor> entry : tensors.entrySet()) {
+            if (entry.getKey().equals(METADATA)) {
+                throw new IllegalArgumentException("the name " + METADATA + " is kept for notes about the file");
+            }
             long end = offset + 4L * entry.getValue().numel();
             String shape = entry.getValue().shape().toString();
             header.append(header.length() > 1 ? "," : "").append(Json.quote(entry.getKey()))
@@ -96,8 +100,12 @@ public final class Safetensors {
         List<long[]> places = new ArrayList<>();
         for (Map.Entry<?, ?> entry : entries.entrySet()) {
             String name = (String) entry.getKey();
-            if (name.equals("__metadata__")) {
-                continue;  // free text about the file, not a tensor
+            if (name.equals(METADATA)) {  // notes about the file, not a tensor: names with a text each
+                if (entry.getValue() != null && (!(entry.getValue() instanceof Map<?, ?> notes)
+                                                 || !notes.values().stream().allMatch(String.class::isInstance))) {
+                    throw new IllegalArgumentException(file + ": " + METADATA + " must be names with a text each");
+                }
+                continue;
             }
             try {
                 tensors.put(name, tensor((Map<?, ?>) entry.getValue(), in, start, bytes.length, places));
@@ -106,7 +114,7 @@ public final class Safetensors {
             }
         }
         // As the format asks: the tensors' places, in order, cover the numbers exactly: no gap, no overlap, no rest.
-        places.sort((a, b) -> Long.compare(a[0], b[0]));
+        places.sort((a, b) -> a[0] != b[0] ? Long.compare(a[0], b[0]) : Long.compare(a[1], b[1]));  // empty ones first
         long expected = 0;
         for (long[] place : places) {
             if (place[0] != expected) {

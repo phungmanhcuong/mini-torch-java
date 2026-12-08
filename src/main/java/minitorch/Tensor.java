@@ -30,7 +30,7 @@ import java.util.Set;
  * <p>What differs from PyTorch: numbers are always 32-bit floats, and whole numbers (token ids, class numbers) are
  * given as {@code int[]}. No operation of this class changes a tensor's numbers. Only an optimizer and the
  * weight-filling helpers do, by writing into {@link #data()}; a tensor made from a weight by reshape, flatten,
- * unsqueeze, squeeze or detach reads the same array, so it sees such a change.
+ * unsqueeze, squeeze, t or detach reads the same array, so it sees such a change.
  */
 public class Tensor {
     /** Given a tensor's gradient, one gradient (or null) per parent. It must not change the gradient it is given. */
@@ -56,6 +56,7 @@ public class Tensor {
     }
 
     private static final Tensor[] NO_PARENTS = new Tensor[0];
+    private static final boolean[] NO_FLAGS = new boolean[0];
     /** Per thread, as in PyTorch: switching gradients off in one thread does not switch them off in another. */
     private static final ThreadLocal<Boolean> GRADIENTS_ON = ThreadLocal.withInitial(() -> Boolean.TRUE);
 
@@ -67,6 +68,8 @@ public class Tensor {
     /** Whether a gradient is wanted. Weights set it (Parameter, a subclass); operations pass it on. */
     private boolean requiresGrad;
     private Tensor[] parents = NO_PARENTS;
+    /** For each parent, whether it wanted a gradient when this tensor was made: a later change does not count. */
+    private boolean[] wanted = NO_FLAGS;
     private PassBack passBack;
 
     /** The numbers, row after row, in this shape. The array is used as it is, not copied. */
@@ -123,13 +126,17 @@ public class Tensor {
     public static Tensor result(float[] data, Shape shape, Tensor[] parents, PassBack passBack) {
         Tensor out = new Tensor(data, shape);
         if (GRADIENTS_ON.get()) {
-            for (Tensor parent : parents) {
-                if (parent.requiresGrad) {
-                    out.requiresGrad = true;
-                    out.parents = parents;
-                    out.passBack = passBack;
-                    break;
-                }
+            boolean[] flags = new boolean[parents.length];
+            boolean any = false;
+            for (int p = 0; p < parents.length; p++) {
+                flags[p] = parents[p].requiresGrad;
+                any |= flags[p];
+            }
+            if (any) {
+                out.requiresGrad = true;
+                out.parents = parents;
+                out.wanted = flags;
+                out.passBack = passBack;
             }
         }
         return out;
@@ -180,13 +187,18 @@ public class Tensor {
     }
 
     /**
-     * Says whether this tensor wants a gradient (PyTorch: {@code x.requires_grad_(True)}). Only for a tensor that was
-     * not made by an operation: a result follows its inputs.
+     * Says whether this tensor wants a gradient, and returns this same tensor (PyTorch:
+     * {@code x.requires_grad_(True)}). It changes the tensor itself, not a copy. A tensor that an operation made
+     * from inputs that want a gradient follows them: it cannot be switched off (use detach()), and switching it on
+     * changes nothing. A change counts for operations done after it, not for results made before.
      */
     public Tensor requiresGrad(boolean wanted) {
         if (passBack != null) {
-            throw new IllegalStateException("a tensor made by an operation follows its inputs; use detach() to cut it"
-                                            + " off");
+            if (!wanted) {
+                throw new IllegalStateException("a tensor made by an operation follows its inputs; use detach() to "
+                                                + "cut it off");
+            }
+            return this;
         }
         requiresGrad = wanted;
         return this;
@@ -254,7 +266,7 @@ public class Tensor {
             float[][] parentGrads = node.passBack.apply(nodeGrad);
             for (int p = 0; p < node.parents.length; p++) {
                 Tensor parent = node.parents[p];
-                if (parentGrads[p] != null && parent.requiresGrad) {
+                if (parentGrads[p] != null && node.wanted[p]) {
                     float[] before = waiting.get(parent);
                     waiting.put(parent, before == null ? parentGrads[p] : plus(before, parentGrads[p]));
                 }
@@ -293,9 +305,9 @@ public class Tensor {
                 continue;
             }
             stack.push(new Object[] {node, Boolean.TRUE});
-            for (Tensor parent : node.parents) {
-                if (parent.requiresGrad && !seen.contains(parent)) {
-                    stack.push(new Object[] {parent, Boolean.FALSE});
+            for (int p = 0; p < node.parents.length; p++) {
+                if (node.wanted[p] && !seen.contains(node.parents[p])) {
+                    stack.push(new Object[] {node.parents[p], Boolean.FALSE});
                 }
             }
         }
@@ -319,9 +331,11 @@ public class Tensor {
                 y[i] = f.apply(a[i], b[i]);
             }
         });
+        boolean forThis = requiresGrad;  // as they are now: the work is skipped for a side that wants no gradient
+        boolean forOther = other.requiresGrad;
         return result(y, out, new Tensor[] {this, other}, g -> new float[][] {
-            requiresGrad ? Broadcast.reduce(times(g, a, b, slopeA), out, shape) : null,
-            other.requiresGrad ? Broadcast.reduce(times(g, a, b, slopeB), out, other.shape) : null});
+            forThis ? Broadcast.reduce(times(g, a, b, slopeA), out, shape) : null,
+            forOther ? Broadcast.reduce(times(g, a, b, slopeB), out, other.shape) : null});
     }
 
     private static float[] times(float[] g, float[] a, float[] b, Binary slope) {
@@ -393,6 +407,11 @@ public class Tensor {
     /** x to the power p. The slope is p times x to the power p - 1; for p = 0 it is 0 everywhere, as in PyTorch. */
     public Tensor pow(double power) {
         float p = (float) power;
+        if (p == 0f) {  // x to the power 0 is 1 everywhere: no gradient at all, whatever arrives (PyTorch does the same)
+            float[] ones = new float[data.length];
+            Arrays.fill(ones, 1f);
+            return result(ones, shape, new Tensor[] {this}, g -> new float[][] {new float[g.length]});
+        }
         return unary(x -> (float) Math.pow(x, p), (x, y) -> p == 0f ? 0f : p * (float) Math.pow(x, p - 1.0));
     }
 
@@ -420,7 +439,18 @@ public class Tensor {
      * that it is not hidden.
      */
     public Tensor relu() {
-        return unary(x -> x <= 0f ? 0f : x, (x, y) -> x <= 0f ? 0f : 1f);
+        float[] x = data;
+        float[] y = new float[x.length];
+        for (int i = 0; i < y.length; i++) {
+            y[i] = x[i] <= 0f ? 0f : x[i];
+        }
+        return result(y, shape, new Tensor[] {this}, g -> {
+            float[] back = new float[g.length];
+            for (int i = 0; i < back.length; i++) {
+                back[i] = x[i] <= 0f ? 0f : g[i];  // not g * 0: an infinite gradient times 0 would be a NaN
+            }
+            return new float[][] {back};
+        });
     }
 
     public Tensor tanh() {
@@ -464,14 +494,16 @@ public class Tensor {
             throw new IllegalArgumentException("cannot multiply " + shape + " by " + other.shape + ": the first one's "
                                                + "last size must match the second one's size before the last");
         }
+        boolean forThis = requiresGrad;
+        boolean forOther = other.requiresGrad;
         if (other.dim() == 2) {  // one table on the right: all the rows on the left go through it in one product
             int rows = shape.without(-1).count();  // every axis but the last counts rows
             Matrix a = new Matrix(data, rows, k);
             Matrix b = new Matrix(other.data, k, n);
             return result(a.times(b).data(), shape.with(-1, n), new Tensor[] {this, other}, g -> {
                 Matrix gm = new Matrix(g, rows, n);
-                return new float[][] {requiresGrad ? gm.times(b.transpose()).data() : null,
-                                      other.requiresGrad ? a.transpose().times(gm).data() : null};
+                return new float[][] {forThis ? gm.times(b.transpose()).data() : null,
+                                      forOther ? a.transpose().times(gm).data() : null};
             });
         }
         Shape batch = leading(shape).broadcast(leading(other.shape));
@@ -497,8 +529,8 @@ public class Tensor {
                     Matrix.copyOf(a, t * m * k, m, k).transpose().timesHere(gm).copyInto(gb, t * k * n);
                 }
             });
-            return new float[][] {requiresGrad ? Broadcast.reduce(ga, fullA, shape) : null,
-                                  other.requiresGrad ? Broadcast.reduce(gb, fullB, other.shape) : null};
+            return new float[][] {forThis ? Broadcast.reduce(ga, fullA, shape) : null,
+                                  forOther ? Broadcast.reduce(gb, fullB, other.shape) : null};
         });
     }
 
@@ -601,6 +633,11 @@ public class Tensor {
 
     /** Swaps two axes, for example (batch, length, heads, 64) to (batch, heads, length, 64). */
     public Tensor transpose(int first, int second) {
+        if (dim() == 0) {
+            axis(first);  // one number: 0 and -1 are allowed and change nothing
+            axis(second);
+            return this;
+        }
         int[] order = new int[dim()];
         for (int i = 0; i < order.length; i++) {
             order[i] = i;
@@ -673,6 +710,13 @@ public class Tensor {
      * A negative number is refused, as index_select does.
      */
     public Tensor indexSelect(int dim, int[] index) {
+        if (dim() == 0) {  // one number: the only pick is entry 0 of axis 0 or -1, and the result is that number
+            axis(dim);
+            if (index.length != 1 || index[0] != 0) {
+                throw new IndexOutOfBoundsException("one number has only the entry 0");
+            }
+            return reshape(shape);
+        }
         Axis axis = axisOf(shape, shape.axis(dim));
         for (int at : index) {
             if (at < 0 || at >= axis.along) {
@@ -900,8 +944,9 @@ public class Tensor {
     // ----- scores to probabilities
 
     /**
-     * Along one axis, numbers that are all above 0 and add up to 1: e^x divided by the sum of e^x. The biggest
-     * number is taken off first, so that e^x cannot overflow; the result is the same.
+     * Along one axis, numbers from 0 to 1 that add up to 1: e^x divided by the sum of e^x. The biggest number is
+     * taken off first, so that e^x cannot overflow; in exact math the result is the same. (A number far below the
+     * biggest rounds to 0, and an infinite number gives NaN, as in PyTorch.)
      */
     public Tensor softmax(int dim) {
         Axis axis = axis(dim);

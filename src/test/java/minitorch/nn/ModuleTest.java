@@ -82,6 +82,54 @@ class ModuleTest {
     }
 
     @Test
+    void nothingAndATakenNameAreRefused() {
+        class Holder extends Module {
+            void module(String name, Module module) {
+                registerModule(name, module);
+            }
+
+            void parameter(String name, Parameter parameter) {
+                registerParameter(name, parameter);
+            }
+
+            void buffer(String name, Tensor buffer) {
+                registerBuffer(name, buffer);
+            }
+
+            @Override
+            public Tensor forward(Tensor x) {
+                return x;
+            }
+        }
+        Holder holder = new Holder();
+        assertThrows(IllegalArgumentException.class, () -> holder.module("part", null));
+        assertThrows(IllegalArgumentException.class, () -> holder.parameter("weight", null));
+        holder.parameter("x", new Parameter(Torch.zeros(1)));
+        assertThrows(IllegalArgumentException.class, () -> holder.buffer("x", Torch.zeros(1)));
+        assertThrows(IllegalArgumentException.class, () -> holder.module("x", new ReLU()));
+        holder.parameter("x", new Parameter(Torch.ones(1)));  // the same kind again: replaced
+        assertEquals(1f, holder.stateDict().get("x").item());
+    }
+
+    /** PyTorch 2.10: F.linear with a weight (1, 3) and a bias (4) is refused; clipping with a NaN makes all NaN. */
+    @Test
+    void aBiasOfTheWrongSizeIsRefusedAndANanLengthSpreads() {
+        assertThrows(IllegalArgumentException.class,
+                     () -> Functional.linear(Torch.zeros(2, 3), Torch.zeros(1, 3), Torch.zeros(4)));
+        assertThrows(IllegalArgumentException.class,
+                     () -> Functional.linear(Torch.zeros(2, 3), Torch.zeros(3), null));
+        assertThrows(IllegalArgumentException.class,
+                     () -> Functional.conv2d(Torch.zeros(1, 1, 3, 3), Torch.zeros(2, 1, 3, 3), Torch.zeros(3), 1, 0));
+        Parameter one = new Parameter(Torch.zeros(1));
+        Parameter two = new Parameter(Torch.zeros(2));
+        one.mul(Torch.tensor(Float.NaN)).sum().backward();
+        two.mul(Torch.tensor(3f, 4f)).sum().backward();
+        assertTrue(Float.isNaN(Utils.clipGradNorm(List.of(one, two), 1.0)));
+        assertTrue(Float.isNaN(two.grad().data()[0]) && Float.isNaN(two.grad().data()[1]));
+        assertEquals(Shape.of(1, 1, 2, 2), Functional.maxPool2d(Torch.zeros(1, 1, 4, 4), 2).shape());
+    }
+
+    @Test
     void loadingAStateIsStrictUnlessToldOtherwise() {
         Linear layer = new Linear(2, 2);
         Map<String, Tensor> state = new LinkedHashMap<>();
@@ -95,7 +143,8 @@ class ModuleTest {
         assertThrows(IllegalArgumentException.class, () -> layer.loadStateDict(state));
         assertEquals(List.of("extra"), layer.loadStateDict(state, false).unexpected());
         state.remove("extra");
-        layer.loadStateDict(state);
+        Module.LoadResult all = layer.loadStateDict(state);
+        assertTrue(all.missing().isEmpty() && all.unexpected().isEmpty());
         assertArrayEquals(new float[] {5f, 6f}, layer.bias().data());
         state.get("weight").data()[0] = 99f;
         assertEquals(1f, layer.weight().data()[0], "the numbers are copied, not shared");
@@ -169,7 +218,12 @@ class ModuleTest {
         assertNull(new Conv2d(1, 1, 3, 3, 1, 0, false).bias());
         assertNull(new Conv2d(1, 1, 3, 1, 0, false).bias());
         assertArrayEquals(new float[4], new Linear(0, 4).bias().data(), "no inputs: PyTorch starts the bias at 0");
-        assertArrayEquals(new float[4], new Conv2d(0, 4, 3).bias().data());
+        // PyTorch 2.10 refuses Conv2d(3, 0, 3) and BatchNorm2d(0) when they are used; here they are refused when made
+        assertThrows(IllegalArgumentException.class, () -> new Conv2d(0, 4, 3));
+        assertThrows(IllegalArgumentException.class, () -> new Conv2d(3, 0, 3));
+        assertThrows(IllegalArgumentException.class, () -> new BatchNorm2d(0));
+        assertThrows(IllegalArgumentException.class, () -> Init.uniform(Torch.zeros(4), 2.0, 1.0));
+        assertThrows(IllegalArgumentException.class, () -> Init.normal(Torch.zeros(4), 0.0, -1.0));
         Embedding table = new Embedding(1000, 16);
         double sum = 0;
         double squares = 0;

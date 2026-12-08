@@ -20,6 +20,11 @@ public class SGD extends Optimizer {
         this(parameters, lr, 0.0, 0.0);
     }
 
+    public SGD(List<Parameter> parameters, double lr, double momentum) {
+        this(parameters, lr, momentum, 0.0);
+    }
+
+    /** Mind the order: PyTorch has dampening between momentum and weight decay; here there is no dampening. */
     public SGD(List<Parameter> parameters, double lr, double momentum, double weightDecay) {
         super(parameters, lr);
         if (!(momentum >= 0) || !(weightDecay >= 0)) {

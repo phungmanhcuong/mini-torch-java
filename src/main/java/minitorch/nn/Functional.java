@@ -37,9 +37,14 @@ public final class Functional {
 
     /** x . W^T + b, with W of shape (out, in); b may be null. */
     public static Tensor linear(Tensor x, Tensor weight, Tensor bias) {
-        if (x.dim() == 0 || x.size(-1) != weight.size(1)) {
-            throw new IllegalArgumentException("a Linear layer for " + weight.size(1) + " numbers got the shape "
-                                               + x.shape());
+        if (x.dim() == 0 || weight.dim() != 2 || x.size(-1) != weight.size(1)) {
+            throw new IllegalArgumentException("a Linear layer with a weight of shape " + weight.shape()
+                                               + " got the shape " + x.shape());
+        }
+        if (weight.dim() != 2 || (bias != null && (bias.dim() != 1 || bias.size(0) != weight.size(0)))) {
+            throw new IllegalArgumentException("a Linear layer needs a weight of shape (out, in) and a bias of shape "
+                                               + "(out); got " + weight.shape()
+                                               + (bias == null ? "" : " and " + bias.shape()));
         }
         Tensor out = x.matmul(weight.t());
         return bias == null ? out : out.add(bias);
@@ -162,6 +167,11 @@ public final class Functional {
                                                + " channels got the shape " + x.shape());
         }
         int outChannels = weight.size(0);
+        if (outChannels == 0 || x.size(1) == 0 || (bias != null && (bias.dim() != 1 || bias.size(0) != outChannels))) {
+            throw new IllegalArgumentException("a convolution needs at least one channel in and out, and a bias with "
+                                               + "one number per output channel; got the weight " + weight.shape()
+                                               + (bias == null ? "" : " and the bias " + bias.shape()));
+        }
         int outHeight = outSize(x.size(2), weight.size(2), stride, padding);
         int outWidth = outSize(x.size(3), weight.size(3), stride, padding);
         Tensor rows = patches(x, weight.size(2), weight.size(3), stride, padding);  // (batch, places, in * kh * kw)
@@ -228,6 +238,11 @@ public final class Functional {
             });
             return new float[][] {back};
         });
+    }
+
+    /** Max pooling with squares side by side: the stride is the kernel size, and there is no padding. */
+    public static Tensor maxPool2d(Tensor x, int kernelSize) {
+        return maxPool2d(x, kernelSize, kernelSize, 0);
     }
 
     /**

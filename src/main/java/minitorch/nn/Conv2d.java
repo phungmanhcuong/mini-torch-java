@@ -35,8 +35,11 @@ public class Conv2d extends Module {
                   boolean bias) {
         Functional.outSize(kernelHeight, kernelHeight, stride, padding);  // refuses a kernel, stride or padding
         Functional.outSize(kernelWidth, kernelWidth, stride, padding);    // that makes no sense
-        double inputs = (double) inChannels * kernelHeight * kernelWidth;
-        double bound = inputs > 0 ? 1.0 / Math.sqrt(inputs) : 0.0;  // no inputs: start at 0, as PyTorch does
+        if (inChannels < 1 || outChannels < 1) {
+            throw new IllegalArgumentException("a convolution needs at least one channel in and one out; got "
+                                               + inChannels + " and " + outChannels);
+        }
+        double bound = 1.0 / Math.sqrt((double) inChannels * kernelHeight * kernelWidth);
         weight = registerParameter("weight", Init.uniform(
             new Parameter(Tensor.zeros(outChannels, inChannels, kernelHeight, kernelWidth)), -bound, bound));
         this.bias = bias

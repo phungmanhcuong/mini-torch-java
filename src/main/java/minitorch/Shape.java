@@ -12,11 +12,15 @@ public final class Shape {
 
     private Shape(int[] sizes) {
         long total = 1;
+        boolean empty = false;
         for (int size : sizes) {
             if (size < 0) {
                 throw new IllegalArgumentException("a negative size in " + Arrays.toString(sizes));
             }
-            total = Math.multiplyExact(total, (long) size);  // refuses a count too big even for a 64-bit number
+            empty |= size == 0;
+        }
+        for (int size : sizes) {  // a size of 0 anywhere means no numbers at all, however big the other sizes are
+            total = empty ? 0 : Math.multiplyExact(total, (long) size);  // refuses a count too big for 64 bits
         }
         this.sizes = sizes;
         this.count = Math.toIntExact(total);
