@@ -52,8 +52,62 @@ public final class Functional {
                                                + "(out); got " + weight.shape()
                                                + (bias == null ? "" : " and " + bias.shape()));
         }
-        Tensor out = x.matmulTransposed(weight);
-        return bias == null ? out : out.add(bias);
+        // One operation, not a product followed by an addition: the weight table is read "turned" (no transposed
+        // copy), and the bias is added to the product's rows in place.
+        int in = weight.size(1);
+        int out = weight.size(0);
+        int rows = x.shape().without(-1).count();
+        Matrix a = new Matrix(x.data(), rows, in);
+        Matrix w = new Matrix(weight.data(), out, in);
+        float[] y = a.times(w.transpose());
+        if (bias != null) {
+            float[] b = bias.data();
+            Threads.parallelFor(rows, Math.max(1, Threads.PIECE / Math.max(1, out)), (start, end) -> {
+                for (int at = start * out; at < end * out; at += out) {
+                    for (int c = 0; c < out; c++) {
+                        y[at + c] += b[c];
+                    }
+                }
+            });
+        }
+        boolean forX = x.requiresGrad();
+        boolean forWeight = weight.requiresGrad();
+        boolean forBias = bias != null && bias.requiresGrad();
+        Tensor[] parents = bias == null ? new Tensor[] {x, weight} : new Tensor[] {x, weight, bias};
+        return Tensor.result(y, x.shape().with(-1, out), parents, g -> {
+            Matrix gm = new Matrix(g, rows, out);
+            float[] gx = forX ? gm.times(w) : null;  // (rows, out) . (out, in)
+            float[] gWeight = forWeight ? gm.transpose().times(a) : null;  // (out, rows) . (rows, in)
+            return bias == null ? new float[][] {gx, gWeight}
+                                : new float[][] {gx, gWeight, forBias ? columnSums(g, rows, out) : null};
+        });
+    }
+
+    /**
+     * The sum of every column of a (rows, size) table. The rows are cut into groups of a fixed size (it depends on
+     * the shape only, not on the threads); each group adds up its rows in order, and the groups are then added in
+     * order: the same result with any number of threads.
+     */
+    private static float[] columnSums(float[] table, int rows, int size) {
+        int perGroup = Math.max(1, Threads.PIECE / Math.max(1, size));
+        int groups = (rows + perGroup - 1) / perGroup;
+        float[][] partial = new float[groups][];
+        Threads.parallelFor(groups, 1, (start, end) -> {
+            for (int group = start; group < end; group++) {
+                float[] sums = new float[size];
+                for (int r = group * perGroup; r < Math.min(rows, (group + 1) * perGroup); r++) {
+                    Rows.addTo(table, r * size, size, sums, null, null);
+                }
+                partial[group] = sums;
+            }
+        });
+        float[] sums = new float[size];
+        for (float[] part : partial) {
+            for (int c = 0; c < size; c++) {
+                sums[c] += part[c];
+            }
+        }
+        return sums;
     }
 
     /** x . W^T, without a bias. */
@@ -220,18 +274,11 @@ public final class Functional {
         });
         Tensor[] parents = bias == null ? new Tensor[] {x, weight} : new Tensor[] {x, weight, bias};
         return Tensor.result(out, x.shape(), parents, g -> {
-            float[] gx = new float[in.length];
-            Threads.parallelFor(rows, perThread, (start, end) -> {
-                for (int r = start; r < end; r++) {
-                    int at = r * size;
-                    float meanGw = centered ? (float) (Rows.dot(g, at, w, 0, size) / size) : 0f;
-                    float meanGwNormed = (float) (Rows.dot(g, at, w, 0, normed, at, size) / size);
-                    Rows.normGradient(g, at, size, w, normed, inverse[r], meanGw, meanGwNormed, gx);
-                }
-            });
             // The weight's and the bias's gradients are sums down the columns. The rows are cut into groups of a fixed
-            // size (it depends on the shape only, not on the threads); each group adds up its rows in order, row by
-            // row, and the groups are then added in order: the same result with any number of threads.
+            // size (it depends on the shape only, not on the threads); each group adds up its rows in order, and
+            // the groups are then added in order: the same result with any number of threads. A row's own gradient
+            // is worked out in the same visit, while the row is still in the processor's nearest cache.
+            float[] gx = new float[in.length];
             int perGroup = Math.max(1, Threads.PIECE / Math.max(1, size));
             int groups = (rows + perGroup - 1) / perGroup;
             float[][] forWeight = new float[groups][];
@@ -241,7 +288,11 @@ public final class Functional {
                     float[] sumWeight = new float[size];
                     float[] sumBias = b == null ? null : new float[size];
                     for (int r = group * perGroup; r < Math.min(rows, (group + 1) * perGroup); r++) {
-                        Rows.addTo(g, r * size, size, sumBias, normed, sumWeight);
+                        int at = r * size;
+                        float meanGw = centered ? (float) (Rows.dot(g, at, w, 0, size) / size) : 0f;
+                        float meanGwNormed = (float) (Rows.dot(g, at, w, 0, normed, at, size) / size);
+                        Rows.normGradient(g, at, size, w, normed, inverse[r], meanGw, meanGwNormed, gx);
+                        Rows.addTo(g, at, size, sumBias, normed, sumWeight);
                     }
                     forWeight[group] = sumWeight;
                     forBias[group] = sumBias;

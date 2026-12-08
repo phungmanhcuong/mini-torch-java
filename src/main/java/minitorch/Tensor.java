@@ -37,7 +37,11 @@ import java.util.Set;
  * except where they hand back the tensor itself.)
  */
 public class Tensor {
-    /** Given a tensor's gradient, one gradient (or null) per parent. It must not change the gradient it is given. */
+    /**
+     * Given a tensor's gradient, one gradient (or null) per parent. It must not change the gradient it is given, and
+     * the arrays it returns are handed over: it must not keep or change them afterwards (it may return the array it
+     * was given).
+     */
     public interface PassBack {
         float[][] apply(float[] grad);
     }
@@ -272,6 +276,7 @@ public class Tensor {
                                             + "without gradients (inside noGrad(), by detach(), or from plain numbers)");
         }
         Map<Tensor, float[]> waiting = new IdentityHashMap<>();  // gradients that reached a tensor, not passed on yet
+        Set<float[]> kept = Collections.newSetFromMap(new IdentityHashMap<>());  // arrays a weight has kept as its own
         waiting.put(this, gradient.clone());
         List<Tensor> order = inOrder();
         for (int i = order.size() - 1; i >= 0; i--) {  // from the loss back toward the weights
@@ -282,7 +287,10 @@ public class Tensor {
             }
             if (node.passBack == null) {  // a weight or an input: keep its gradient, always in an array of its own
                 if (node.requiresGrad) {  // not if it was switched off since the operation, as in PyTorch
-                    node.grad = node.grad == null ? nodeGrad.clone() : plus(node.grad, nodeGrad);
+                    // One array can arrive at two weights (a + b hands the same gradient to both): the first one
+                    // keeps it, the second one gets a copy.
+                    node.grad = node.grad != null ? plus(node.grad, nodeGrad)
+                                                  : kept.add(nodeGrad) ? nodeGrad : nodeGrad.clone();
                 }
                 continue;
             }
@@ -640,29 +648,6 @@ public class Tensor {
             product = product.squeeze(-1);
         }
         return product;
-    }
-
-    /**
-     * This tensor times the transpose of a table: (..., k) times a table of shape (n, k) gives (..., n) (PyTorch:
-     * {@code a @ b.T}). The transposed copy is never made; the product reads the table the other way. A Linear layer
-     * is this product: its weight has the shape (out, in).
-     */
-    public Tensor matmulTransposed(Tensor table) {
-        if (dim() == 0 || table.dim() != 2 || size(-1) != table.size(1)) {
-            throw new IllegalArgumentException("matmulTransposed needs (..., k) and a table of shape (n, k); got "
-                                               + shape + " and " + table.shape);
-        }
-        int k = size(-1);
-        int n = table.size(0);
-        int rows = shape.without(-1).count();
-        Matrix a = new Matrix(data, rows, k);
-        Matrix b = new Matrix(table.data, n, k);
-        boolean forThis = requiresGrad;
-        boolean forTable = table.requiresGrad;
-        return result(a.times(b.transpose()), shape.with(-1, n), new Tensor[] {this, table}, g -> {
-            Matrix gm = new Matrix(g, rows, n);
-            return new float[][] {forThis ? gm.times(b) : null, forTable ? gm.transpose().times(a) : null};
-        });
     }
 
     /** matmul for two tensors that both have at least two axes. */
