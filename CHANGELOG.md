@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- Adam and AdamW update the weights in 32-bit floats, with the JDK's vector API when it is there (as PyTorch does
+  for float32 weights). One step over 8 million weights: 96.7 ms before, 14.6 ms after on one ARM core. A SmolLM2
+  training step (8 threads): 2.03 s before, 1.88 s after (median of 3 turns each). The results match PyTorch's
+  within the same tests as before; the last digits of the SmolLM2 losses move by at most 4e-6.
+
 ## [0.3.1] - 2026-12-08
 
 ### Changed
