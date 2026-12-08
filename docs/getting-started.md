@@ -9,7 +9,7 @@ git clone https://github.com/phungmanhcuong/mini-torch-java && cd mini-torch-jav
 mvn test              # every test, twice: with Java's vector module and with plain loops
 ```
 
-To use it in your own project, build the jar (`mvn -DskipTests package`, then `target/mini-torch-java-0.3.0.jar`) and
+To use it in your own project, build the jar (`mvn -DskipTests package`, then `target/mini-torch-java-0.3.1.jar`) and
 start Java with `--add-modules jdk.incubator.vector`. Without that option everything still works, on slower loops.
 
 ## Run the examples

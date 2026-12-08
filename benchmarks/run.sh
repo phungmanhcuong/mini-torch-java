@@ -8,7 +8,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 NAME=$1; OLD=${2:-}
 OUT=benchmarks/results/$NAME.jsonl
-JAVA="java -Xmx8g --add-modules jdk.incubator.vector"
+# Two switches of Java's compiler and memory layout, both measured (docs/benchmarks.md):
+#   ObjectAlignmentInBytes=16  every array's numbers start at a multiple of 16 bytes, so a vector of 4 numbers
+#                              never lies across two cache lines (about 5% on matrix products);
+#   LoopUnrollLimit=400        the compiler may unroll loops with a big body; its limit on ARM is 60, which
+#                              leaves the matrix product's inner loop as written (another 5%).
+JAVA="java -Xmx8g -XX:ObjectAlignmentInBytes=16 -XX:LoopUnrollLimit=400 --add-modules jdk.incubator.vector"
 mvn -B -q -DskipTests compile
 mkdir -p target/bench
 javac -d target/bench -cp target/classes benchmarks/java/bench/Timer.java benchmarks/java/bench/Bench.java
