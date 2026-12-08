@@ -82,6 +82,8 @@ def operations():
     add("tanh", [randn(2, 3)], torch.tanh)
     add("sigmoid", [randn(2, 3)], torch.sigmoid)
     add("sigmoid_big", [torch.tensor([-30.0, -5.0, 0.0, 5.0, 30.0])], torch.sigmoid)
+    add("silu", [randn(3, 4)], torch.nn.functional.silu)
+    add("silu_big", [torch.tensor([-30.0, -5.0, 0.0, 5.0, 30.0])], torch.nn.functional.silu)
     # the matrix product
     add("matmul_2d", [randn(3, 4), randn(4, 5)], lambda a, b: a @ b)
     add("matmul_batch", [randn(2, 3, 4), randn(2, 4, 5)], lambda a, b: a @ b)
@@ -233,6 +235,8 @@ def layers():
     ids = [1, 0, 5, 5, 5, 2]
     add("embedding", nn.Embedding(6, 3), [], call=lambda layer: layer(torch.tensor(ids).reshape(2, 3)), ints=ids, ints_shape=[2, 3])
     add("layer_norm", shaken(nn.LayerNorm(8)), [randn(2, 3, 8)])
+    add("rms_norm", shaken(nn.RMSNorm(8, eps=1e-5)), [randn(2, 3, 8)])
+    add("rms_norm_tiny_numbers", shaken(nn.RMSNorm(4, eps=1e-5)), [randn(3, 4) * 1e-3])
     add("conv_3x3_pad_1", nn.Conv2d(3, 4, 3, padding=1), [randn(2, 3, 5, 6)])
     add("conv_stride_2", nn.Conv2d(2, 3, 3, stride=2, padding=1), [randn(2, 2, 7, 8)])
     add("conv_no_padding", nn.Conv2d(1, 2, 3), [randn(1, 1, 5, 5)])

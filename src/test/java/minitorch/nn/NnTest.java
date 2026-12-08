@@ -67,6 +67,8 @@ class NnTest {
                                                         Expected.ints(recorded.get("ints_shape"))));
         });
         layer("layer_norm", () -> new LayerNorm(8));
+        layer("rms_norm", () -> new RMSNorm(8, 1e-5));
+        layer("rms_norm_tiny_numbers", () -> new RMSNorm(4, 1e-5));
         layer("conv_3x3_pad_1", () -> new Conv2d(3, 4, 3, 1, 1));
         layer("conv_stride_2", () -> new Conv2d(2, 3, 3, 2, 1));
         layer("conv_no_padding", () -> new Conv2d(1, 2, 3));

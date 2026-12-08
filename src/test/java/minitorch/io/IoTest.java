@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -85,6 +86,34 @@ class IoTest {
         assertEquals(1.25f, loaded.get("f").item());
     }
 
+    /**
+     * The two 16-bit kinds. BF16 is the top half of a 32-bit float; F16 has its own layout. The bit patterns below
+     * are, in F16: 1.0, -2.0, 0.5, the smallest number above 0 (2^-24), infinity, 65504 (the biggest), -0.0.
+     */
+    @Test
+    void sixteenBitNumbersAreRead() throws IOException {
+        short[] halves = {0x3C00, (short) 0xC000, 0x3800, 0x0001, 0x7C00, 0x7BFF, (short) 0x8000};
+        float[] expected = {1f, -2f, 0.5f, (float) Math.pow(2, -24), Float.POSITIVE_INFINITY, 65504f, -0f};
+        float[] brain = {1f, -2f, 0.5f, 3.140625f, Float.POSITIVE_INFINITY, -1e30f, 0f};
+        ByteBuffer numbers = ByteBuffer.allocate(28).order(ByteOrder.LITTLE_ENDIAN);
+        for (short half : halves) {
+            numbers.putShort(half);
+        }
+        for (float value : brain) {
+            numbers.putShort((short) (Float.floatToRawIntBits(value) >>> 16));
+        }
+        String header = "{\"h\":{\"dtype\":\"F16\",\"shape\":[7],\"data_offsets\":[0,14]},"
+            + "\"b\":{\"dtype\":\"BF16\",\"shape\":[7],\"data_offsets\":[14,28]}}";
+        Map<String, Tensor> loaded = Safetensors.load(file(header, numbers.array()));
+        for (int i = 0; i < expected.length; i++) {
+            assertEquals(Float.floatToRawIntBits(expected[i]), Float.floatToRawIntBits(loaded.get("h").data()[i]), "F16 " + i);
+            float top = Float.intBitsToFloat(Float.floatToRawIntBits(brain[i]) & 0xFFFF0000);
+            assertEquals(top, loaded.get("b").data()[i], "BF16 " + i);
+        }
+        assertTrue(Float.isNaN(Safetensors.half((short) 0x7E00)));
+        assertEquals(-(float) Math.pow(2, -24), Safetensors.half((short) 0x8001), "minus 2^-24");
+    }
+
     @Test
     void aWrongFileIsRefused() throws IOException {
         byte[] four = new byte[16];
@@ -94,7 +123,7 @@ class IoTest {
                 "{\"a\":{\"dtype\":\"F32\",\"shape\":[5],\"data_offsets\":[0,16]}}",    // the shape needs 20 bytes
                 "{\"a\":{\"dtype\":\"F32\",\"shape\":[4],\"data_offsets\":[4,20]}}",    // past the end of the file
                 "{\"a\":{\"dtype\":\"F32\",\"shape\":[4],\"data_offsets\":[16,0]}}",    // ends before it starts
-                "{\"a\":{\"dtype\":\"F16\",\"shape\":[8],\"data_offsets\":[0,16]}}",    // a type that is not supported
+                "{\"a\":{\"dtype\":\"U8\",\"shape\":[16],\"data_offsets\":[0,16]}}",    // a type that is not supported
                 "{\"a\":{\"dtype\":\"F32\",\"shape\":[4.5],\"data_offsets\":[0,16]}}",  // not a whole number
                 "{\"a\":{\"dtype\":\"F32\",\"shape\":[4]}}",                            // no place
                 "{\"a\":{\"dtype\":\"F32\",\"shape\":[4],\"data_offsets\":[9223372036854775791,9223372036854775807]}}",

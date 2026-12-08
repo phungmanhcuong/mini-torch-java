@@ -27,6 +27,10 @@ public final class Functional {
         return x.sigmoid();
     }
 
+    public static Tensor silu(Tensor x) {
+        return x.silu();
+    }
+
     public static Tensor softmax(Tensor x, int dim) {
         return x.softmax(dim);
     }
@@ -117,9 +121,6 @@ public final class Functional {
         int classes = scores.size(1);
         int[] right = targets.clone();
         float[] x = scores.data();
-        float[] tops = new float[rows];
-        double[] logSums = new double[rows];  // kept apart from the top score: added to a huge score it would vanish
-        double total = 0;
         int counted = 0;
         for (int r = 0; r < rows; r++) {
             if (right[r] == ignoreIndex) {
@@ -129,33 +130,142 @@ public final class Functional {
                 throw new IndexOutOfBoundsException("target " + right[r] + " in row " + r + ", but there are "
                                                     + classes + " classes");
             }
-            float top = Float.NEGATIVE_INFINITY;
-            for (int c = 0; c < classes; c++) {
-                top = Math.max(top, x[r * classes + c]);
-            }
-            double sum = 0;
-            for (int c = 0; c < classes; c++) {
-                sum += Math.exp(x[r * classes + c] - top);
-            }
-            tops[r] = top;
-            logSums[r] = Math.log(sum);
-            total += logSums[r] - ((double) x[r * classes + right[r]] - top);
             counted++;
+        }
+        float[] tops = new float[rows];
+        double[] logSums = new double[rows];  // kept apart from the top score: added to a huge score it would vanish
+        double[] losses = new double[rows];
+        Threads.parallelFor(rows, Math.max(1, Threads.PIECE / Math.max(1, classes)), (start, end) -> {
+            for (int r = start; r < end; r++) {  // every row on its own, so the threads never share a number
+                if (right[r] == ignoreIndex) {
+                    continue;
+                }
+                float top = Float.NEGATIVE_INFINITY;
+                for (int c = 0; c < classes; c++) {
+                    top = Math.max(top, x[r * classes + c]);
+                }
+                double sum = 0;
+                for (int c = 0; c < classes; c++) {
+                    sum += Math.exp(x[r * classes + c] - top);
+                }
+                tops[r] = top;
+                logSums[r] = Math.log(sum);
+                losses[r] = logSums[r] - ((double) x[r * classes + right[r]] - top);
+            }
+        });
+        double total = 0;
+        for (double rowLoss : losses) {  // added up in order, so the loss does not depend on the number of threads
+            total += rowLoss;
         }
         final int count = counted;
         float loss = count == 0 ? Float.NaN : (float) (total / count);
         return Tensor.result(new float[] {loss}, Shape.of(), new Tensor[] {scores}, g -> {
             float[] back = new float[x.length];
-            for (int r = 0; r < rows; r++) {
-                if (right[r] == ignoreIndex) {
-                    continue;
+            Threads.parallelFor(rows, Math.max(1, Threads.PIECE / Math.max(1, classes)), (start, end) -> {
+                for (int r = start; r < end; r++) {
+                    if (right[r] == ignoreIndex) {
+                        continue;
+                    }
+                    for (int c = 0; c < classes; c++) {
+                        double probability = Math.exp((double) x[r * classes + c] - tops[r] - logSums[r]);
+                        back[r * classes + c] = (float) (g[0] * (probability - (c == right[r] ? 1.0 : 0.0)) / count);
+                    }
                 }
-                for (int c = 0; c < classes; c++) {
-                    double probability = Math.exp((double) x[r * classes + c] - tops[r] - logSums[r]);
-                    back[r * classes + c] = (float) (g[0] * (probability - (c == right[r] ? 1.0 : 0.0)) / count);
+            });
+            return new float[][] {back};
+        });
+    }
+
+    /**
+     * Along the last axis: take off the mean, divide by the spread, then scale by weight and shift by bias
+     * (PyTorch: {@code F.layer_norm}), in one pass over each row. With xn the divided numbers and gw the gradient
+     * times weight, the gradient of x is (gw - mean(gw) - xn * mean(gw * xn)) / spread; the weight collects
+     * gradient * xn and the bias the gradient, added up over the rows.
+     */
+    public static Tensor layerNorm(Tensor x, Tensor weight, Tensor bias, double eps) {
+        return normalize(x, weight, bias, eps, true);
+    }
+
+    /**
+     * Along the last axis: divide by the root mean square, then scale by weight (PyTorch: {@code F.rms_norm}), in
+     * one pass over each row. With xn the divided numbers and gw the gradient times weight, the gradient of x is
+     * (gw - xn * mean(gw * xn)) / root mean square; the weight collects gradient * xn, added up over the rows.
+     */
+    public static Tensor rmsNorm(Tensor x, Tensor weight, double eps) {
+        return normalize(x, weight, null, eps, false);
+    }
+
+    /** The two norms share everything but one step: LayerNorm takes the mean off first (centered), RMSNorm does not. */
+    private static Tensor normalize(Tensor x, Tensor weight, Tensor bias, double eps, boolean centered) {
+        int size = weight.numel();
+        if (x.dim() == 0 || x.size(-1) != size || weight.dim() != 1 || (bias != null && !bias.shape().equals(weight.shape()))) {
+            throw new IllegalArgumentException("a norm over " + size + " numbers got the shape " + x.shape());
+        }
+        int rows = size == 0 ? 0 : x.numel() / size;
+        float[] in = x.data();
+        float[] w = weight.data();
+        float[] normed = new float[in.length];
+        float[] inverse = new float[rows];
+        float[] out = new float[in.length];
+        float small = (float) eps;
+        int perThread = Math.max(1, Threads.PIECE / Math.max(1, size));
+        Threads.parallelFor(rows, perThread, (start, end) -> {
+            for (int r = start; r < end; r++) {
+                int at = r * size;
+                double mean = 0;
+                if (centered) {
+                    for (int c = 0; c < size; c++) {
+                        mean += in[at + c];
+                    }
+                    mean /= size;
+                }
+                double squares = 0;
+                for (int c = 0; c < size; c++) {
+                    double moved = in[at + c] - mean;
+                    squares += moved * moved;
+                }
+                inverse[r] = (float) (1.0 / Math.sqrt((float) (squares / size) + small));
+                for (int c = 0; c < size; c++) {
+                    normed[at + c] = (float) (in[at + c] - mean) * inverse[r];
+                    out[at + c] = normed[at + c] * w[c] + (bias == null ? 0f : bias.data()[c]);
                 }
             }
-            return new float[][] {back};
+        });
+        Tensor[] parents = bias == null ? new Tensor[] {x, weight} : new Tensor[] {x, weight, bias};
+        return Tensor.result(out, x.shape(), parents, g -> {
+            float[] gx = new float[in.length];
+            Threads.parallelFor(rows, perThread, (start, end) -> {
+                for (int r = start; r < end; r++) {
+                    int at = r * size;
+                    double meanGw = 0;
+                    double meanGwNormed = 0;
+                    for (int c = 0; c < size; c++) {
+                        double gw = (double) g[at + c] * w[c];
+                        meanGw += gw;
+                        meanGwNormed += gw * normed[at + c];
+                    }
+                    meanGw = centered ? meanGw / size : 0;
+                    meanGwNormed /= size;
+                    for (int c = 0; c < size; c++) {
+                        gx[at + c] = (float) (inverse[r] * (g[at + c] * w[c] - meanGw - normed[at + c] * meanGwNormed));
+                    }
+                }
+            });
+            float[] gWeight = new float[size];
+            float[] gBias = new float[size];
+            Threads.parallelFor(size, Math.max(1, Threads.PIECE / Math.max(1, rows)), (start, end) -> {
+                for (int c = start; c < end; c++) {  // one column per pass: each thread writes its own columns
+                    double forWeight = 0;
+                    double forBias = 0;
+                    for (int r = 0; r < rows; r++) {
+                        forWeight += (double) g[r * size + c] * normed[r * size + c];
+                        forBias += g[r * size + c];
+                    }
+                    gWeight[c] = (float) forWeight;
+                    gBias[c] = (float) forBias;
+                }
+            });
+            return bias == null ? new float[][] {gx, gWeight} : new float[][] {gx, gWeight, gBias};
         });
     }
 

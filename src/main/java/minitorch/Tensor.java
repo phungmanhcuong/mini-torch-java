@@ -479,6 +479,17 @@ public class Tensor {
         return unary(x -> (float) (1.0 / (1.0 + Math.exp(-x))), (g, x, y) -> g * (y * (1f - y)));
     }
 
+    /**
+     * x times sigmoid(x) (PyTorch: {@code F.silu}): like relu for big numbers, but smooth, and a little below 0 for
+     * small negative ones. With s = sigmoid(x), the slope is s + x * s * (1 - s).
+     */
+    public Tensor silu() {
+        return unary(x -> (float) (x / (1.0 + Math.exp(-x))), (g, x, y) -> {
+            double s = 1.0 / (1.0 + Math.exp(-x));
+            return (float) (g * (s + x * s * (1.0 - s)));
+        });
+    }
+
     // ----- the matrix product
 
     /**
@@ -969,32 +980,28 @@ public class Tensor {
     public Tensor softmax(int dim) {
         Axis axis = axis(dim);
         float[] y = new float[data.length];
-        for (int o = 0; o < axis.outer; o++) {
-            for (int i = 0; i < axis.inner; i++) {
-                float top = top(axis, o, i);
-                double total = 0;
-                for (int k = 0; k < axis.along; k++) {
-                    total += Math.exp(data[axis.index(o, k, i)] - top);
-                }
-                for (int k = 0; k < axis.along; k++) {
-                    y[axis.index(o, k, i)] = (float) (Math.exp(data[axis.index(o, k, i)] - top) / total);
-                }
+        lines(axis, (o, i) -> {
+            float top = top(axis, o, i);
+            double total = 0;
+            for (int k = 0; k < axis.along; k++) {
+                total += Math.exp(data[axis.index(o, k, i)] - top);
             }
-        }
+            for (int k = 0; k < axis.along; k++) {
+                y[axis.index(o, k, i)] = (float) (Math.exp(data[axis.index(o, k, i)] - top) / total);
+            }
+        });
         return result(y, shape, new Tensor[] {this}, g -> {
             float[] back = new float[g.length];
-            for (int o = 0; o < axis.outer; o++) {
-                for (int i = 0; i < axis.inner; i++) {
-                    double dot = 0;
-                    for (int k = 0; k < axis.along; k++) {
-                        dot += (double) g[axis.index(o, k, i)] * y[axis.index(o, k, i)];
-                    }
-                    for (int k = 0; k < axis.along; k++) {
-                        int at = axis.index(o, k, i);
-                        back[at] = (float) (y[at] * (g[at] - dot));
-                    }
+            lines(axis, (o, i) -> {
+                double dot = 0;
+                for (int k = 0; k < axis.along; k++) {
+                    dot += (double) g[axis.index(o, k, i)] * y[axis.index(o, k, i)];
                 }
-            }
+                for (int k = 0; k < axis.along; k++) {
+                    int at = axis.index(o, k, i);
+                    back[at] = (float) (y[at] * (g[at] - dot));
+                }
+            });
             return new float[][] {back};
         });
     }
@@ -1003,35 +1010,49 @@ public class Tensor {
     public Tensor logSoftmax(int dim) {
         Axis axis = axis(dim);
         float[] y = new float[data.length];
-        for (int o = 0; o < axis.outer; o++) {
-            for (int i = 0; i < axis.inner; i++) {
-                float top = top(axis, o, i);
-                double total = 0;
-                for (int k = 0; k < axis.along; k++) {
-                    total += Math.exp(data[axis.index(o, k, i)] - top);
-                }
-                double logTotal = Math.log(total);
-                for (int k = 0; k < axis.along; k++) {
-                    y[axis.index(o, k, i)] = (float) (data[axis.index(o, k, i)] - top - logTotal);
-                }
+        lines(axis, (o, i) -> {
+            float top = top(axis, o, i);
+            double total = 0;
+            for (int k = 0; k < axis.along; k++) {
+                total += Math.exp(data[axis.index(o, k, i)] - top);
             }
-        }
+            double logTotal = Math.log(total);
+            for (int k = 0; k < axis.along; k++) {
+                y[axis.index(o, k, i)] = (float) (data[axis.index(o, k, i)] - top - logTotal);
+            }
+        });
         return result(y, shape, new Tensor[] {this}, g -> {
             float[] back = new float[g.length];
-            for (int o = 0; o < axis.outer; o++) {
-                for (int i = 0; i < axis.inner; i++) {
-                    double total = 0;
-                    for (int k = 0; k < axis.along; k++) {
-                        total += g[axis.index(o, k, i)];
-                    }
-                    for (int k = 0; k < axis.along; k++) {
-                        int at = axis.index(o, k, i);
-                        back[at] = (float) (g[at] - Math.exp(y[at]) * total);
-                    }
+            lines(axis, (o, i) -> {
+                double total = 0;
+                for (int k = 0; k < axis.along; k++) {
+                    total += g[axis.index(o, k, i)];
                 }
-            }
+                for (int k = 0; k < axis.along; k++) {
+                    int at = axis.index(o, k, i);
+                    back[at] = (float) (g[at] - Math.exp(y[at]) * total);
+                }
+            });
             return new float[][] {back};
         });
+    }
+
+    /** One line of numbers along an axis: block o, place i inside it. */
+    private interface Line {
+        void at(int o, int i);
+    }
+
+    /**
+     * Runs body for every line along the axis, on all threads. Each line is worked out on its own and written to its
+     * own numbers, so the result does not depend on the number of threads.
+     */
+    private static void lines(Axis axis, Line body) {
+        Threads.parallelFor(axis.outer * axis.inner, Math.max(1, Threads.PIECE / Math.max(1, axis.along)),
+            (start, end) -> {
+                for (int line = start; line < end; line++) {
+                    body.at(line / axis.inner, line % axis.inner);
+                }
+            });
     }
 
     private float top(Axis axis, int o, int i) {

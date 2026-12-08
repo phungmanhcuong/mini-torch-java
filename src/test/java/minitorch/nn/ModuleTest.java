@@ -324,6 +324,10 @@ class ModuleTest {
     void theLayersRefuseShapesTheyCannotTake() {
         assertThrows(IllegalArgumentException.class, () -> new Linear(3, 2).forward(Torch.zeros(2, 4)));
         assertThrows(IllegalArgumentException.class, () -> new LayerNorm(3).forward(Torch.zeros(2, 4)));
+        assertThrows(IllegalArgumentException.class, () -> new RMSNorm(3, 1e-5).forward(Torch.zeros(2, 4)));
+        assertEquals(Shape.of(3), new RMSNorm(3, 1e-5).weight().shape());
+        assertArrayEquals(Torch.tensor(-1f, 2f).silu().data(), new SiLU().forward(Torch.tensor(-1f, 2f)).data());
+        assertArrayEquals(Torch.tensor(-1f, 2f).silu().data(), Functional.silu(Torch.tensor(-1f, 2f)).data());
         assertThrows(IllegalArgumentException.class, () -> new Conv2d(1, 2, 3).forward(Torch.zeros(1, 8, 8)));
         assertThrows(IllegalArgumentException.class, () -> new Conv2d(1, 2, 3).forward(Torch.zeros(1, 2, 8, 8)));
         assertThrows(IllegalArgumentException.class, () -> new Conv2d(1, 2, 3).forward(Torch.zeros(1, 1, 2, 2)));

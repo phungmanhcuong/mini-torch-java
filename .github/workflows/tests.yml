@@ -22,3 +22,5 @@ jobs:
       # every test twice: with the JDK's vector module, and with the plain loops
       - run: mvn -B -q test
       - run: ./run.sh Digits
+      # the documents: every link and every class they name exists
+      - run: python3 tools/check_docs.py
