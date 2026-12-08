@@ -36,6 +36,7 @@ final class VectorMatMul implements MatrixProduct {
     private static final int NARROW = 2 * LANES;  // columns of a block at the right edge (2 vectors)
     private static final int A_STEP = ROWS * LANES;  // numbers of packed A per step along k
     private static final int DEPTH = 256;  // the part of k done in one pass, so a panel of B stays in the cache
+    private static final int GROUP = 16;  // blocks of rows whose packed copies are made, then used, together
 
     /**
      * C (m x n) = A (m x k) . B (k x n), as {@link MatrixProduct} describes. All of B is packed first, then each
@@ -62,29 +63,32 @@ final class VectorMatMul implements MatrixProduct {
             }
         };
         Threads.Range work = (first, last) -> {
-            float[] rowsOfA = new float[A_STEP * Math.min(DEPTH, k)];
+            float[][] rowsOfA = new float[Math.min(GROUP, last - first)][A_STEP * Math.min(DEPTH, k)];
             float[] buffer = new float[ROWS * WIDE];
             for (int pass = 0; pass < passes; pass++) {  // the passes in order: each number of C adds up k in order
                 int k0 = pass * DEPTH;
                 int depth = Math.min(DEPTH, k - k0);
-                for (int block = first; block < last; block++) {
-                    int r0 = block * ROWS;
-                    int rows = Math.min(ROWS, m - r0);
-                    repeat(a, aAt, aTurned, m, k, r0, rows, k0, depth, rowsOfA);
-                    for (int p = 0; p < panels; p++) {
+                for (int group = first; group < last; group += GROUP) {  // a few blocks of rows at a time
+                    int blocksHere = Math.min(GROUP, last - group);
+                    repeat(a, aAt, aTurned, m, k, group * ROWS, blocksHere, k0, depth, rowsOfA);
+                    for (int p = 0; p < panels; p++) {  // one panel of B serves all the blocks of the group
                         int j0 = column(p, wide);
                         int width = p < wide ? WIDE : NARROW;
                         int real = Math.min(width, n - j0);
-                        if (rows == ROWS && real == width) {
-                            block(width, rowsOfA, packed[pass][p], depth, c, cAt + r0 * n + j0, n);
-                        } else {  // at the right or the bottom edge: in a buffer of a full block's size
-                            Arrays.fill(buffer, 0f);
-                            for (int r = 0; r < rows; r++) {
-                                System.arraycopy(c, cAt + (r0 + r) * n + j0, buffer, r * WIDE, real);
-                            }
-                            block(width, rowsOfA, packed[pass][p], depth, buffer, 0, WIDE);
-                            for (int r = 0; r < rows; r++) {
-                                System.arraycopy(buffer, r * WIDE, c, cAt + (r0 + r) * n + j0, real);
+                        for (int block = 0; block < blocksHere; block++) {
+                            int r0 = (group + block) * ROWS;
+                            int rows = Math.min(ROWS, m - r0);
+                            if (rows == ROWS && real == width) {
+                                block(width, rowsOfA[block], packed[pass][p], depth, c, cAt + r0 * n + j0, n);
+                            } else {  // at the right or the bottom edge: in a buffer of a full block's size
+                                Arrays.fill(buffer, 0f);
+                                for (int r = 0; r < rows; r++) {
+                                    System.arraycopy(c, cAt + (r0 + r) * n + j0, buffer, r * WIDE, real);
+                                }
+                                block(width, rowsOfA[block], packed[pass][p], depth, buffer, 0, WIDE);
+                                for (int r = 0; r < rows; r++) {
+                                    System.arraycopy(buffer, r * WIDE, c, cAt + (r0 + r) * n + j0, real);
+                                }
                             }
                         }
                     }
@@ -93,7 +97,7 @@ final class VectorMatMul implements MatrixProduct {
         };
         if (parallel) {
             Threads.parallelFor(passes * panels, 4, packing);
-            Threads.parallelFor(blocks, 1, work);
+            Threads.parallelFor(blocks, 4, work);
         } else {
             packing.run(0, passes * panels);
             work.run(0, blocks);
@@ -126,25 +130,36 @@ final class VectorMatMul implements MatrixProduct {
     }
 
     /**
-     * Columns k0 to k0 + depth of {@code rows} rows of A (1 to 4, from row r0), each number repeated to fill a
-     * vector: for step kk, the vector of row r is at (kk * 4 + r) vectors. Missing rows are zeros.
+     * Columns k0 to k0 + depth of the rows of A from row r0, for {@code blocks} blocks of 4 rows (the last block
+     * may have fewer: missing rows are zeros). Each number is repeated to fill a vector: in a block's array, the
+     * vector of its row r for step kk is at (kk * 4 + r) vectors.
+     *
+     * <p>A turned table lies column after column, so the numbers of one step kk lie next to each other for all
+     * the rows: they are read in that order, one run per step, for all the blocks of the group at once.
      */
-    private static void repeat(float[] a, int aAt, boolean turned, int m, int k, int r0, int rows, int k0, int depth,
-                               float[] out) {
-        for (int r = 0; r < ROWS; r++) {
-            if (r >= rows) {
-                for (int kk = 0; kk < depth; kk++) {
-                    FloatVector.zero(SPECIES).intoArray(out, kk * A_STEP + r * LANES);
+    private static void repeat(float[] a, int aAt, boolean turned, int m, int k, int r0, int blocks, int k0, int depth,
+                               float[][] out) {
+        int rows = Math.min(blocks * ROWS, m - r0);
+        for (int r = rows; r < blocks * ROWS; r++) {  // the rows past the end of A
+            float[] target = out[r / ROWS];
+            for (int kk = 0; kk < depth; kk++) {
+                FloatVector.zero(SPECIES).intoArray(target, kk * A_STEP + r % ROWS * LANES);
+            }
+        }
+        if (turned) {
+            for (int kk = 0; kk < depth; kk++) {
+                int from = aAt + (k0 + kk) * m + r0;
+                for (int r = 0; r < rows; r++) {
+                    FloatVector.broadcast(SPECIES, a[from + r]).intoArray(out[r / ROWS], kk * A_STEP + r % ROWS * LANES);
                 }
-            } else if (turned) {  // A is stored column after column: a row of A is every m-th number
-                int from = aAt + k0 * m + r0 + r;
-                for (int kk = 0; kk < depth; kk++) {
-                    FloatVector.broadcast(SPECIES, a[from + kk * m]).intoArray(out, kk * A_STEP + r * LANES);
-                }
-            } else {
+            }
+        } else {
+            for (int r = 0; r < rows; r++) {
                 int from = aAt + (r0 + r) * k + k0;
+                float[] target = out[r / ROWS];
+                int lane = r % ROWS * LANES;
                 for (int kk = 0; kk < depth; kk++) {
-                    FloatVector.broadcast(SPECIES, a[from + kk]).intoArray(out, kk * A_STEP + r * LANES);
+                    FloatVector.broadcast(SPECIES, a[from + kk]).intoArray(target, kk * A_STEP + lane);
                 }
             }
         }

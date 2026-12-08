@@ -287,12 +287,12 @@ public final class Functional {
                 for (int group = start; group < end; group++) {
                     float[] sumWeight = new float[size];
                     float[] sumBias = b == null ? null : new float[size];
+                    double[] dots = new double[2];  // the sums of g * w and of g * w * normed over one row
                     for (int r = group * perGroup; r < Math.min(rows, (group + 1) * perGroup); r++) {
                         int at = r * size;
-                        float meanGw = centered ? (float) (Rows.dot(g, at, w, 0, size) / size) : 0f;
-                        float meanGwNormed = (float) (Rows.dot(g, at, w, 0, normed, at, size) / size);
-                        Rows.normGradient(g, at, size, w, normed, inverse[r], meanGw, meanGwNormed, gx);
-                        Rows.addTo(g, at, size, sumBias, normed, sumWeight);
+                        Rows.normSums(g, at, size, w, normed, sumBias, sumWeight, dots);
+                        float meanGw = centered ? (float) (dots[0] / size) : 0f;
+                        Rows.normGradient(g, at, size, w, normed, inverse[r], meanGw, (float) (dots[1] / size), gx);
                     }
                     forWeight[group] = sumWeight;
                     forBias[group] = sumBias;

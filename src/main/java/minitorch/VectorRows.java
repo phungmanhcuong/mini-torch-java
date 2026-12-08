@@ -267,4 +267,46 @@ final class VectorRows {
             }
         }
     }
+
+    /**
+     * One visit of a row for the gradient of a norm: adds g to sumBias (unless it is null) and g * normed to
+     * sumWeight, puts the sum of g * w into dots[0] and the sum of g * w * normed into dots[1].
+     */
+    static void normSums(float[] g, int at, int n, float[] w, float[] normed, float[] sumBias, float[] sumWeight,
+                         double[] dots) {
+        FloatVector gw = FloatVector.zero(SPECIES);
+        FloatVector gwNormed = FloatVector.zero(SPECIES);
+        int i = 0;
+        if (sumBias == null) {
+            for (int end = n - n % LANES; i < end; i += LANES) {
+                FloatVector gradient = FloatVector.fromArray(SPECIES, g, at + i);
+                FloatVector norm = FloatVector.fromArray(SPECIES, normed, at + i);
+                FloatVector weighted = gradient.mul(FloatVector.fromArray(SPECIES, w, i));
+                gw = gw.add(weighted);
+                gwNormed = weighted.fma(norm, gwNormed);
+                gradient.fma(norm, FloatVector.fromArray(SPECIES, sumWeight, i)).intoArray(sumWeight, i);
+            }
+        } else {
+            for (int end = n - n % LANES; i < end; i += LANES) {
+                FloatVector gradient = FloatVector.fromArray(SPECIES, g, at + i);
+                FloatVector norm = FloatVector.fromArray(SPECIES, normed, at + i);
+                FloatVector weighted = gradient.mul(FloatVector.fromArray(SPECIES, w, i));
+                gw = gw.add(weighted);
+                gwNormed = weighted.fma(norm, gwNormed);
+                gradient.fma(norm, FloatVector.fromArray(SPECIES, sumWeight, i)).intoArray(sumWeight, i);
+                gradient.add(FloatVector.fromArray(SPECIES, sumBias, i)).intoArray(sumBias, i);
+            }
+        }
+        dots[0] = total(gw);
+        dots[1] = total(gwNormed);
+        for (; i < n; i++) {
+            double weighted = (double) g[at + i] * w[i];
+            dots[0] += weighted;
+            dots[1] += weighted * normed[at + i];
+            sumWeight[i] += g[at + i] * normed[at + i];
+            if (sumBias != null) {
+                sumBias[i] += g[at + i];
+            }
+        }
+    }
 }

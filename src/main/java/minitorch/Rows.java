@@ -165,4 +165,28 @@ public final class Rows {
             }
         }
     }
+
+    /**
+     * One visit of a row for the gradient of a norm, with the running sums starting at place 0: adds g to sumBias
+     * (unless it is null) and g * normed to sumWeight; puts the sum of g * w into dots[0] and the sum of
+     * g * w * normed into dots[1].
+     */
+    public static void normSums(float[] g, int at, int n, float[] w, float[] normed, float[] sumBias,
+                                float[] sumWeight, double[] dots) {
+        if (Matrix.VECTORS) {
+            VectorRows.normSums(g, at, n, w, normed, sumBias, sumWeight, dots);
+            return;
+        }
+        dots[0] = 0;
+        dots[1] = 0;
+        for (int i = 0; i < n; i++) {
+            double weighted = (double) g[at + i] * w[i];
+            dots[0] += weighted;
+            dots[1] += weighted * normed[at + i];
+            sumWeight[i] += g[at + i] * normed[at + i];
+            if (sumBias != null) {
+                sumBias[i] += g[at + i];
+            }
+        }
+    }
 }
