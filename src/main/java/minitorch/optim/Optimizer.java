@@ -1,6 +1,9 @@
 package minitorch.optim;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 
 import minitorch.nn.Parameter;
 
@@ -14,9 +17,9 @@ import minitorch.nn.Parameter;
  * optimizer.step();       // move every weight a little, against its gradient
  * </pre>
  *
- * A weight without a gradient (it took no part in the loss) is left alone by {@code step()}, as in PyTorch. A weight
- * that is in the list twice is moved twice per step; PyTorch warns about such a list, so give each weight once
- * ({@code model.parameters()} does).
+ * A weight without a gradient (it took no part in the loss) is left alone by {@code step()}, as in PyTorch. A list
+ * that holds the same weight twice is refused (PyTorch only warns, and then moves that weight twice per step):
+ * {@code model.parameters()} gives each weight once.
  */
 public abstract class Optimizer {
     protected final List<Parameter> parameters;
@@ -28,6 +31,12 @@ public abstract class Optimizer {
         }
         if (!(lr >= 0)) {
             throw new IllegalArgumentException("the learning rate cannot be negative: " + lr);
+        }
+        Set<Parameter> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Parameter parameter : parameters) {
+            if (!seen.add(parameter)) {
+                throw new IllegalArgumentException("the same weight is in the list twice");
+            }
         }
         this.parameters = List.copyOf(parameters);
         this.lr = lr;
