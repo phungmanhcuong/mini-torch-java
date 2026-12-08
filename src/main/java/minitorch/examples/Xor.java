@@ -50,7 +50,7 @@ public final class Xor {
 
     public static void main(String[] args) {
         float[] out = train(0, 500);
-        System.out.printf("0 xor 0 = %.2f   0 xor 1 = %.2f   1 xor 0 = %.2f   1 xor 1 = %.2f%n",
+        System.out.printf("0 xor 0 = %.3f   0 xor 1 = %.3f   1 xor 0 = %.3f   1 xor 1 = %.3f%n",
                           out[0], out[1], out[2], out[3]);
     }
 }
