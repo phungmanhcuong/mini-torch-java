@@ -54,7 +54,27 @@ public final class Digits {
     }
 
     /** The images, shape (count, 1, 8, 8) with pixels from 0 to 1, and the digit each one shows. */
-    public record Data(Tensor images, int[] labels) {
+    public static final class Data {
+        private final Tensor images;
+        private final int[] labels;
+
+        public Data(Tensor images, int[] labels) {
+            if (images.size(0) != labels.length) {
+                throw new IllegalArgumentException(images.size(0) + " images but " + labels.length + " labels");
+            }
+            this.images = images;
+            this.labels = labels;
+        }
+
+        public Tensor images() {
+            return images;
+        }
+
+        /** The digit of each image: this object's own array, so do not change it. */
+        public int[] labels() {
+            return labels;
+        }
+
         /** The examples from {@code start} (included) to {@code end} (not included). */
         public Data part(int start, int end) {
             return new Data(images.slice(0, start, end), Arrays.copyOfRange(labels, start, end));
