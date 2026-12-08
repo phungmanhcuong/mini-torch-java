@@ -1,0 +1,956 @@
+package minitorch;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * An array of 32-bit numbers that remembers how it was made, so that a loss can send gradients back to it
+ * (PyTorch: {@code torch.Tensor}).
+ *
+ * <p>Training needs, for every weight, its gradient: how much the loss would change if that weight changed a little.
+ * This class finds gradients the way PyTorch does ("automatic differentiation"), in a small way:
+ *
+ * <ol>
+ *   <li>Every operation on tensors makes a new Tensor that keeps its inputs (its "parents") and a small function,
+ *       {@link PassBack}. Given the new tensor's gradient, it returns a gradient for each parent: the chain rule,
+ *       written out once for each operation.</li>
+ *   <li>{@code loss.backward()} visits every tensor that led to the loss, from the loss back to the weights, and adds
+ *       up the gradients that reach each one. A weight's gradient ends up in {@code weight.grad()}.</li>
+ * </ol>
+ *
+ * The numbers sit in one flat array, row after row (the last index changes fastest), as in PyTorch and NumPy.
+ *
+ * <p>What differs from PyTorch: numbers are always 32-bit floats; an operation never shares memory with its input in
+ * a way you can see, because no operation changes a tensor in place; whole numbers (token ids, class numbers) are
+ * given as {@code int[]}.
+ */
+public class Tensor {
+    /** Given a tensor's gradient, one gradient (or null) per parent. It must not change the gradient it is given. */
+    public interface PassBack {
+        float[][] apply(float[] grad);
+    }
+
+    /** y = f(x) for one number. */
+    private interface Unary {
+        float apply(float x);
+    }
+
+    /** A number worked out from two numbers: a result from its two inputs, or a slope from an input and a result. */
+    private interface Binary {
+        float apply(float a, float b);
+    }
+
+    /** The loops along one axis: {@code outer} blocks, each of {@code along} steps, each of {@code inner} numbers. */
+    private record Axis(int at, int outer, int along, int inner) {
+        int index(int o, int k, int i) {
+            return (o * along + k) * inner + i;
+        }
+    }
+
+    private static final Tensor[] NO_PARENTS = new Tensor[0];
+    /** Per thread, as in PyTorch: switching gradients off in one thread does not switch them off in another. */
+    private static final ThreadLocal<Boolean> GRADIENTS_ON = ThreadLocal.withInitial(() -> Boolean.TRUE);
+
+    /** The numbers, row after row. Weights are changed in place by the optimizer; other tensors never change. */
+    private final float[] data;
+    private final Shape shape;
+    /** The gradient after a backward pass (weights and inputs only), or null. */
+    private float[] grad;
+    /** Whether a gradient is wanted. Weights set it (Parameter, a subclass); operations pass it on. */
+    private boolean requiresGrad;
+    private Tensor[] parents = NO_PARENTS;
+    private PassBack passBack;
+
+    /** The numbers, row after row, in this shape. The array is used as it is, not copied. */
+    public Tensor(float[] data, int... shape) {
+        this(data, Shape.of(shape));
+    }
+
+    public Tensor(float[] data, Shape shape) {
+        if (data.length != shape.count()) {
+            throw new IllegalArgumentException("the shape " + shape + " does not hold " + data.length + " numbers");
+        }
+        this.data = data;
+        this.shape = shape;
+    }
+
+    /** One number, shape (). */
+    public static Tensor scalar(float value) {
+        return new Tensor(new float[] {value});
+    }
+
+    public static Tensor zeros(int... shape) {
+        return zeros(Shape.of(shape));
+    }
+
+    public static Tensor zeros(Shape shape) {
+        return new Tensor(new float[shape.count()], shape);
+    }
+
+    // ----- gradients on and off
+
+    /** Inside {@code try (var off = Torch.noGrad()) {...}} operations keep no parents: faster, less memory. */
+    public static final class NoGrad implements AutoCloseable {
+        private final boolean before = GRADIENTS_ON.get();
+
+        NoGrad() {
+            GRADIENTS_ON.set(Boolean.FALSE);
+        }
+
+        @Override
+        public void close() {
+            GRADIENTS_ON.set(before);
+        }
+    }
+
+    /**
+     * The tensor an operation returns. It remembers its parents and its pass-back function only when a gradient is
+     * wanted: gradients are on, and at least one parent needs one. It is public so that new operations can be
+     * written outside this package, as the image layers are.
+     */
+    public static Tensor result(float[] data, Shape shape, Tensor[] parents, PassBack passBack) {
+        Tensor out = new Tensor(data, shape);
+        if (GRADIENTS_ON.get()) {
+            for (Tensor parent : parents) {
+                if (parent.requiresGrad) {
+                    out.requiresGrad = true;
+                    out.parents = parents;
+                    out.passBack = passBack;
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+    // ----- looking at a tensor
+
+    public Shape shape() {
+        return shape;
+    }
+
+    /** The size along one axis; -1 is the last axis (PyTorch: {@code x.size(dim)}). */
+    public int size(int dim) {
+        return shape.dim(dim);
+    }
+
+    /** How many axes (PyTorch: {@code x.dim()}). */
+    public int dim() {
+        return shape.rank();
+    }
+
+    /** How many numbers (PyTorch: {@code x.numel()}). */
+    public int numel() {
+        return data.length;
+    }
+
+    /**
+     * The numbers, row after row. This is the tensor's own array, not a copy: the operations read it, and the
+     * optimizer changes a weight's numbers in it. So the rule is: read it; only an optimizer (or code that fills a
+     * new weight) writes to it, and never between a forward pass and its backward pass.
+     */
+    public float[] data() {
+        return data;
+    }
+
+    /** The gradient after a backward pass, as a tensor of the same shape; null when there is none. */
+    public Tensor grad() {
+        return grad == null ? null : new Tensor(grad, shape);
+    }
+
+    /** Forgets the gradient, so that the next backward pass starts from nothing (PyTorch: {@code x.grad = None}). */
+    public void zeroGrad() {
+        grad = null;
+    }
+
+    public boolean requiresGrad() {
+        return requiresGrad;
+    }
+
+    /**
+     * Says whether this tensor wants a gradient (PyTorch: {@code x.requires_grad_(True)}). Only for a tensor that was
+     * not made by an operation: a result follows its inputs.
+     */
+    public Tensor requiresGrad(boolean wanted) {
+        if (passBack != null) {
+            throw new IllegalStateException("a tensor made by an operation follows its inputs; use detach() to cut it"
+                                            + " off");
+        }
+        requiresGrad = wanted;
+        return this;
+    }
+
+    /** The one number of a one-number tensor. */
+    public float item() {
+        if (data.length != 1) {
+            throw new IllegalStateException("item() needs a tensor of one number; this one has shape " + shape);
+        }
+        return data[0];
+    }
+
+    /** The same numbers, as a tensor that remembers nothing: no gradient flows through it. */
+    public Tensor detach() {
+        return new Tensor(data, shape);
+    }
+
+    // ----- the backward pass
+
+    /** backward() of a one-number tensor (a loss): its gradient is 1. */
+    public void backward() {
+        if (data.length != 1) {
+            throw new IllegalStateException("backward() without a gradient needs a tensor of one number; this one has"
+                                            + " shape " + shape);
+        }
+        backward(new float[] {1f});
+    }
+
+    /** backward() from a tensor of any shape: the gradient to start from has the same shape. */
+    public void backward(Tensor gradient) {
+        if (!gradient.shape.equals(shape)) {
+            throw new IllegalArgumentException("the gradient has shape " + gradient.shape + ", but this tensor has "
+                                               + shape);
+        }
+        backward(gradient.data);
+    }
+
+    /**
+     * Sends gradients from this tensor back to every tensor it came from. Each tensor that requires a gradient and
+     * was not made by an operation (a weight) collects its gradient in .grad, added to any gradient already there.
+     * The tensors in between pass their gradient on and keep none, as in PyTorch.
+     *
+     * <p>Why the order matters: if a weight is used twice, it must wait until both uses have passed their gradients
+     * back; {@code waiting} adds them up. Going through {@link #inOrder()} backwards makes sure of that.
+     */
+    private void backward(float[] gradient) {
+        if (!requiresGrad) {
+            throw new IllegalStateException("backward() needs a tensor that leads back to weights; this one was made "
+                                            + "without gradients (inside noGrad(), by detach(), or from plain numbers)");
+        }
+        Map<Tensor, float[]> waiting = new IdentityHashMap<>();  // gradients that reached a tensor, not passed on yet
+        waiting.put(this, gradient.clone());
+        List<Tensor> order = inOrder();
+        for (int i = order.size() - 1; i >= 0; i--) {  // from the loss back toward the weights
+            Tensor node = order.get(i);
+            float[] nodeGrad = waiting.remove(node);
+            if (nodeGrad == null) {
+                continue;
+            }
+            if (node.passBack == null) {  // a weight or an input: keep its gradient, always in an array of its own
+                node.grad = node.grad == null ? nodeGrad.clone() : plus(node.grad, nodeGrad);
+                continue;
+            }
+            float[][] parentGrads = node.passBack.apply(nodeGrad);
+            for (int p = 0; p < node.parents.length; p++) {
+                Tensor parent = node.parents[p];
+                if (parentGrads[p] != null && parent.requiresGrad) {
+                    float[] before = waiting.get(parent);
+                    waiting.put(parent, before == null ? parentGrads[p] : plus(before, parentGrads[p]));
+                }
+            }
+        }
+    }
+
+    /** A new array: a + b, number by number. (Never in place: one gradient array can be handed to two parents.) */
+    private static float[] plus(float[] a, float[] b) {
+        float[] sum = new float[a.length];
+        Threads.parallelFor(sum.length, Threads.PIECE, (start, end) -> {
+            for (int i = start; i < end; i++) {
+                sum[i] = a[i] + b[i];
+            }
+        });
+        return sum;
+    }
+
+    /**
+     * Every tensor that led here and needs a gradient, each one after all the tensors it was made from (a
+     * "topological order"). A loop, not recursion: a deep model makes thousands of tensors.
+     */
+    private List<Tensor> inOrder() {
+        List<Tensor> order = new ArrayList<>();
+        Set<Tensor> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<Object[]> stack = new ArrayDeque<>();  // (tensor, finished?)
+        stack.push(new Object[] {this, Boolean.FALSE});
+        while (!stack.isEmpty()) {
+            Object[] top = stack.pop();
+            Tensor node = (Tensor) top[0];
+            if ((Boolean) top[1]) {  // its parents are in `order`: add it now
+                order.add(node);
+                continue;
+            }
+            if (!seen.add(node)) {
+                continue;
+            }
+            stack.push(new Object[] {node, Boolean.TRUE});
+            for (Tensor parent : node.parents) {
+                if (parent.requiresGrad && !seen.contains(parent)) {
+                    stack.push(new Object[] {parent, Boolean.FALSE});
+                }
+            }
+        }
+        return order;
+    }
+
+    // ----- arithmetic on two tensors, with broadcasting: a smaller tensor is repeated along the axes it lacks
+
+    /**
+     * One operation on two tensors, number by number. The slopes say how much the result changes when a (or b)
+     * changes a little; the gradient of a is the result's gradient times that slope, added up over every place where
+     * a number of a was repeated.
+     */
+    private Tensor binary(Tensor other, Binary f, Binary slopeA, Binary slopeB) {
+        Shape out = shape.broadcast(other.shape);
+        float[] a = Broadcast.expand(data, shape, out);
+        float[] b = Broadcast.expand(other.data, other.shape, out);
+        float[] y = new float[out.count()];
+        Threads.parallelFor(y.length, Threads.PIECE, (start, end) -> {
+            for (int i = start; i < end; i++) {
+                y[i] = f.apply(a[i], b[i]);
+            }
+        });
+        return result(y, out, new Tensor[] {this, other}, g -> new float[][] {
+            requiresGrad ? Broadcast.reduce(times(g, a, b, slopeA), out, shape) : null,
+            other.requiresGrad ? Broadcast.reduce(times(g, a, b, slopeB), out, other.shape) : null});
+    }
+
+    private static float[] times(float[] g, float[] a, float[] b, Binary slope) {
+        float[] back = new float[g.length];
+        Threads.parallelFor(g.length, Threads.PIECE, (start, end) -> {
+            for (int i = start; i < end; i++) {
+                back[i] = g[i] * slope.apply(a[i], b[i]);
+            }
+        });
+        return back;
+    }
+
+    public Tensor add(Tensor other) {
+        return binary(other, (a, b) -> a + b, (a, b) -> 1f, (a, b) -> 1f);
+    }
+
+    public Tensor sub(Tensor other) {
+        return binary(other, (a, b) -> a - b, (a, b) -> 1f, (a, b) -> -1f);
+    }
+
+    public Tensor mul(Tensor other) {
+        return binary(other, (a, b) -> a * b, (a, b) -> b, (a, b) -> a);
+    }
+
+    public Tensor div(Tensor other) {
+        return binary(other, (a, b) -> a / b, (a, b) -> 1f / b, (a, b) -> -a / (b * b));
+    }
+
+    // ----- one tensor, number by number
+
+    /** y = f(x) for every number; slope(x, y) is how much y changes when x changes a little. */
+    private Tensor unary(Unary f, Binary slope) {
+        float[] x = data;
+        float[] y = new float[x.length];
+        Threads.parallelFor(y.length, Threads.PIECE, (start, end) -> {
+            for (int i = start; i < end; i++) {
+                y[i] = f.apply(x[i]);
+            }
+        });
+        return result(y, shape, new Tensor[] {this}, g -> new float[][] {times(g, x, y, slope)});
+    }
+
+    public Tensor add(float number) {
+        return unary(x -> x + number, (x, y) -> 1f);
+    }
+
+    public Tensor sub(float number) {
+        return unary(x -> x - number, (x, y) -> 1f);
+    }
+
+    public Tensor mul(float number) {
+        return unary(x -> x * number, (x, y) -> number);
+    }
+
+    public Tensor div(float number) {
+        return unary(x -> x / number, (x, y) -> 1f / number);
+    }
+
+    public Tensor neg() {
+        return unary(x -> -x, (x, y) -> -1f);
+    }
+
+    /** x to the power p. The slope is p times x to the power p - 1. */
+    public Tensor pow(float p) {
+        return unary(x -> (float) Math.pow(x, p), (x, y) -> p * (float) Math.pow(x, p - 1.0));
+    }
+
+    public Tensor exp() {
+        return unary(x -> (float) Math.exp(x), (x, y) -> y);
+    }
+
+    /** The natural logarithm. */
+    public Tensor log() {
+        return unary(x -> (float) Math.log(x), (x, y) -> 1f / x);
+    }
+
+    public Tensor sqrt() {
+        return unary(x -> (float) Math.sqrt(x), (x, y) -> 0.5f / y);
+    }
+
+    /** The size of each number without its sign. The slope at 0 is 0, as in PyTorch. */
+    public Tensor abs() {
+        return unary(Math::abs, (x, y) -> Math.signum(x));
+    }
+
+    /** 0 for a negative number, the number itself otherwise. The slope at 0 is 0, as in PyTorch. */
+    public Tensor relu() {
+        return unary(x -> x > 0f ? x : 0f, (x, y) -> x > 0f ? 1f : 0f);
+    }
+
+    public Tensor tanh() {
+        return unary(x -> (float) Math.tanh(x), (x, y) -> 1f - y * y);
+    }
+
+    /** 1 / (1 + e^-x): any number becomes a number between 0 and 1. */
+    public Tensor sigmoid() {
+        return unary(x -> (float) (1.0 / (1.0 + Math.exp(-x))), (x, y) -> y * (1f - y));
+    }
+
+    // ----- the matrix product
+
+    /**
+     * The matrix product (PyTorch: {@code a @ b}, {@code torch.matmul}). The last two axes are the rows and columns:
+     * (..., m, k) times (..., k, n) gives (..., m, n); the axes in front are broadcast. A tensor with one axis counts
+     * as one row on the left, or one column on the right, and that axis is dropped from the result.
+     */
+    public Tensor matmul(Tensor other) {
+        if (dim() == 0 || other.dim() == 0) {
+            throw new IllegalArgumentException("matmul needs tensors with at least one axis; use mul for a number");
+        }
+        Tensor a = dim() == 1 ? unsqueeze(0) : this;
+        Tensor b = other.dim() == 1 ? other.unsqueeze(1) : other;
+        Tensor product = a.tables(b);
+        if (dim() == 1) {
+            product = product.squeeze(-2);
+        }
+        if (other.dim() == 1) {
+            product = product.squeeze(-1);
+        }
+        return product;
+    }
+
+    /** matmul for two tensors that both have at least two axes. */
+    private Tensor tables(Tensor other) {
+        int m = size(-2);
+        int k = size(-1);
+        int n = other.size(-1);
+        if (k != other.size(-2)) {
+            throw new IllegalArgumentException("cannot multiply " + shape + " by " + other.shape + ": the first one's "
+                                               + "last size must match the second one's size before the last");
+        }
+        if (other.dim() == 2) {  // one table on the right: all the rows on the left go through it in one product
+            int rows = k == 0 ? 0 : data.length / k;
+            Matrix a = new Matrix(data, rows, k);
+            Matrix b = new Matrix(other.data, k, n);
+            return result(a.times(b).data(), shape.with(-1, n), new Tensor[] {this, other}, g -> {
+                Matrix gm = new Matrix(g, rows, n);
+                return new float[][] {requiresGrad ? gm.times(b.transpose()).data() : null,
+                                      other.requiresGrad ? a.transpose().times(gm).data() : null};
+            });
+        }
+        Shape batch = leading(shape).broadcast(leading(other.shape));
+        Shape fullA = batch.then(m).then(k);
+        Shape fullB = batch.then(k).then(n);
+        Shape out = batch.then(m).then(n);
+        float[] a = Broadcast.expand(data, shape, fullA);
+        float[] b = Broadcast.expand(other.data, other.shape, fullB);
+        int count = batch.count();
+        float[] y = new float[out.count()];
+        Threads.parallelFor(count, 1, (start, end) -> {
+            for (int t = start; t < end; t++) {
+                Matrix.copyOf(a, t * m * k, m, k).timesHere(Matrix.copyOf(b, t * k * n, k, n)).copyInto(y, t * m * n);
+            }
+        });
+        return result(y, out, new Tensor[] {this, other}, g -> {
+            float[] ga = new float[a.length];
+            float[] gb = new float[b.length];
+            Threads.parallelFor(count, 1, (start, end) -> {
+                for (int t = start; t < end; t++) {
+                    Matrix gm = Matrix.copyOf(g, t * m * n, m, n);
+                    gm.timesHere(Matrix.copyOf(b, t * k * n, k, n).transpose()).copyInto(ga, t * m * k);
+                    Matrix.copyOf(a, t * m * k, m, k).transpose().timesHere(gm).copyInto(gb, t * k * n);
+                }
+            });
+            return new float[][] {requiresGrad ? Broadcast.reduce(ga, fullA, shape) : null,
+                                  other.requiresGrad ? Broadcast.reduce(gb, fullB, other.shape) : null};
+        });
+    }
+
+    /** A shape without its last two axes. */
+    private static Shape leading(Shape shape) {
+        return Shape.of(Arrays.copyOf(shape.sizesForReading(), shape.rank() - 2));
+    }
+
+    // ----- shape
+
+    /** The same numbers in another shape that holds as many. */
+    public Tensor reshape(Shape newShape) {
+        return reshape(newShape.sizesForReading());
+    }
+
+    /** The same numbers in another shape; one size may be -1 ("whatever is left"). */
+    public Tensor reshape(int... newShape) {
+        int[] sizes = newShape.clone();
+        int unknown = -1;
+        long known = 1;
+        for (int i = 0; i < sizes.length; i++) {
+            if (sizes[i] == -1) {
+                if (unknown >= 0) {
+                    throw new IllegalArgumentException("only one size can be -1 in " + Arrays.toString(newShape));
+                }
+                unknown = i;
+            } else {
+                known *= sizes[i];
+            }
+        }
+        if (unknown >= 0) {
+            sizes[unknown] = known == 0 ? 0 : (int) (data.length / known);
+        }
+        Shape reshaped = Shape.of(sizes);
+        if (reshaped.count() != data.length) {
+            throw new IllegalArgumentException("cannot reshape " + shape + " into " + Arrays.toString(newShape));
+        }
+        return result(data, reshaped, new Tensor[] {this}, g -> new float[][] {g});
+    }
+
+    /** All axes as one: a tensor with one axis. */
+    public Tensor flatten() {
+        return reshape(-1);
+    }
+
+    /** The axes from {@code startDim} on as one: (8, 16, 2, 2).flatten(1) is (8, 64). */
+    public Tensor flatten(int startDim) {
+        if (dim() == 0) {
+            return reshape(1);
+        }
+        int start = shape.axis(startDim);
+        int[] sizes = Arrays.copyOf(shape.sizesForReading(), start + 1);
+        sizes[start] = 1;
+        for (int i = start; i < dim(); i++) {
+            sizes[start] *= size(i);
+        }
+        return reshape(sizes);
+    }
+
+    /** One more axis of size 1 at place {@code dim}: (3).unsqueeze(0) is (1, 3); -1 puts it at the end. */
+    public Tensor unsqueeze(int dim) {
+        int rank = dim();
+        int at = dim < 0 ? dim + rank + 1 : dim;
+        if (at < 0 || at > rank) {
+            throw new IndexOutOfBoundsException("unsqueeze(" + dim + ") on the shape " + shape);
+        }
+        int[] sizes = new int[rank + 1];
+        for (int i = 0, j = 0; i <= rank; i++) {
+            sizes[i] = i == at ? 1 : size(j++);
+        }
+        return reshape(sizes);
+    }
+
+    /** Without the axis {@code dim} when its size is 1; unchanged otherwise, as in PyTorch. */
+    public Tensor squeeze(int dim) {
+        return size(dim) == 1 ? reshape(shape.without(dim)) : this;
+    }
+
+    /** Swaps two axes, for example (batch, length, heads, 64) to (batch, heads, length, 64). */
+    public Tensor transpose(int first, int second) {
+        int[] order = new int[dim()];
+        for (int i = 0; i < order.length; i++) {
+            order[i] = i;
+        }
+        order[shape.axis(first)] = shape.axis(second);
+        order[shape.axis(second)] = shape.axis(first);
+        return permute(order);
+    }
+
+    /** Rows become columns, for a tensor with two axes (PyTorch: {@code x.t()}, {@code x.T}). */
+    public Tensor t() {
+        if (dim() != 2) {
+            throw new IllegalStateException("t() needs two axes; this tensor has shape " + shape);
+        }
+        return transpose(0, 1);
+    }
+
+    /** The axes in a new order: axis i of the result is axis order[i] of this tensor. */
+    public Tensor permute(int... order) {
+        if (order.length != dim()) {
+            throw new IllegalArgumentException("permute needs " + dim() + " axes, got " + Arrays.toString(order));
+        }
+        int[] from = new int[order.length];
+        int[] back = new int[order.length];
+        int[] sizes = new int[order.length];
+        Arrays.fill(back, -1);
+        for (int i = 0; i < order.length; i++) {
+            from[i] = shape.axis(order[i]);
+            if (back[from[i]] != -1) {
+                throw new IllegalArgumentException("an axis is named twice in " + Arrays.toString(order));
+            }
+            back[from[i]] = i;
+            sizes[i] = size(from[i]);
+        }
+        Shape out = Shape.of(sizes);
+        return result(Broadcast.permute(data, shape, from), out, new Tensor[] {this},
+            g -> new float[][] {Broadcast.permute(g, out, back)});
+    }
+
+    /**
+     * The part from {@code start} (included) to {@code end} (not included) along one axis: {@code x[:, 1:3]} in
+     * PyTorch is {@code x.slice(1, 1, 3)}. The gradient of the part that was left out is 0.
+     */
+    public Tensor slice(int dim, int start, int end) {
+        Axis axis = axis(dim);
+        if (start < 0 || end > axis.along || start > end) {
+            throw new IndexOutOfBoundsException("slice " + start + ".." + end + " of an axis of size " + axis.along);
+        }
+        int kept = end - start;
+        int run = kept * axis.inner;
+        float[] part = new float[axis.outer * run];
+        for (int o = 0; o < axis.outer; o++) {
+            System.arraycopy(data, axis.index(o, start, 0), part, o * run, run);
+        }
+        return result(part, shape.with(axis.at, kept), new Tensor[] {this}, g -> {
+            float[] full = new float[data.length];
+            for (int o = 0; o < axis.outer; o++) {
+                System.arraycopy(g, o * run, full, axis.index(o, start, 0), run);
+            }
+            return new float[][] {full};
+        });
+    }
+
+    /**
+     * The entries given by number along one axis, in the order given (PyTorch: {@code x.index_select(dim, index)};
+     * for the first axis, {@code x[index]}). An entry picked twice gets both gradients.
+     */
+    public Tensor indexSelect(int dim, int[] index) {
+        Axis axis = axis(dim);
+        for (int at : index) {
+            if (at < 0 || at >= axis.along) {
+                throw new IndexOutOfBoundsException("index " + at + " on an axis of size " + axis.along);
+            }
+        }
+        int[] picks = index.clone();
+        float[] picked = new float[axis.outer * picks.length * axis.inner];
+        for (int o = 0; o < axis.outer; o++) {
+            for (int r = 0; r < picks.length; r++) {
+                System.arraycopy(data, axis.index(o, picks[r], 0), picked, (o * picks.length + r) * axis.inner,
+                                 axis.inner);
+            }
+        }
+        return result(picked, shape.with(axis.at, picks.length), new Tensor[] {this}, g -> {
+            float[] full = new float[data.length];
+            for (int o = 0; o < axis.outer; o++) {
+                for (int r = 0; r < picks.length; r++) {
+                    int to = axis.index(o, picks[r], 0);
+                    int source = (o * picks.length + r) * axis.inner;
+                    for (int i = 0; i < axis.inner; i++) {
+                        full[to + i] += g[source + i];
+                    }
+                }
+            }
+            return new float[][] {full};
+        });
+    }
+
+    /** Tensors joined along one axis they already have; every other size must be the same (PyTorch: torch.cat). */
+    public static Tensor cat(List<Tensor> tensors, int dim) {
+        if (tensors.isEmpty()) {
+            throw new IllegalArgumentException("cat needs at least one tensor");
+        }
+        Tensor[] parts = tensors.toArray(new Tensor[0]);
+        Shape first = parts[0].shape;
+        int at = first.axis(dim);
+        int total = 0;
+        for (Tensor part : parts) {
+            if (part.dim() != first.rank() || !part.shape.with(at, 0).equals(first.with(at, 0))) {
+                throw new IllegalArgumentException("cat along axis " + at + ": " + part.shape + " does not fit "
+                                                   + first);
+            }
+            total += part.size(at);
+        }
+        Shape out = first.with(at, total);
+        Axis whole = axisOf(out, at);
+        float[] joined = new float[out.count()];
+        int offset = 0;
+        int[] offsets = new int[parts.length];
+        for (int p = 0; p < parts.length; p++) {
+            int run = parts[p].size(at) * whole.inner;
+            for (int o = 0; o < whole.outer; o++) {
+                System.arraycopy(parts[p].data, o * run, joined, whole.index(o, offset, 0), run);
+            }
+            offsets[p] = offset;
+            offset += parts[p].size(at);
+        }
+        return result(joined, out, parts, g -> {
+            float[][] back = new float[parts.length][];
+            for (int p = 0; p < parts.length; p++) {
+                int run = parts[p].size(at) * whole.inner;
+                back[p] = new float[parts[p].data.length];
+                for (int o = 0; o < whole.outer; o++) {
+                    System.arraycopy(g, whole.index(o, offsets[p], 0), back[p], o * run, run);
+                }
+            }
+            return back;
+        });
+    }
+
+    // ----- adding up
+
+    /** The sum of every number, as one number. */
+    public Tensor sum() {
+        double total = 0;
+        for (float value : data) {
+            total += value;
+        }
+        return result(new float[] {(float) total}, Shape.of(), new Tensor[] {this}, g -> {
+            float[] back = new float[data.length];
+            Arrays.fill(back, g[0]);
+            return new float[][] {back};
+        });
+    }
+
+    /** The sums along one axis (-1 is the last); keepDim keeps that axis with size 1. */
+    public Tensor sum(int dim, boolean keepDim) {
+        Axis axis = axis(dim);
+        float[] sums = new float[axis.outer * axis.inner];
+        for (int o = 0; o < axis.outer; o++) {
+            for (int i = 0; i < axis.inner; i++) {
+                double total = 0;
+                for (int k = 0; k < axis.along; k++) {
+                    total += data[axis.index(o, k, i)];
+                }
+                sums[o * axis.inner + i] = (float) total;
+            }
+        }
+        return result(sums, reduced(axis, keepDim), new Tensor[] {this}, g -> {
+            float[] back = new float[data.length];
+            for (int o = 0; o < axis.outer; o++) {
+                for (int k = 0; k < axis.along; k++) {
+                    System.arraycopy(g, o * axis.inner, back, axis.index(o, k, 0), axis.inner);
+                }
+            }
+            return new float[][] {back};
+        });
+    }
+
+    /** The mean of every number. */
+    public Tensor mean() {
+        return sum().div((float) data.length);
+    }
+
+    /** The means along one axis. */
+    public Tensor mean(int dim, boolean keepDim) {
+        return sum(dim, keepDim).div((float) size(dim));
+    }
+
+    // ----- the biggest number
+
+    /**
+     * The biggest of all the numbers, as one number. When several numbers tie, each gets an equal share of the
+     * gradient, as in PyTorch.
+     */
+    public Tensor max() {
+        if (data.length == 0) {
+            throw new IllegalStateException("max() of a tensor with no numbers");
+        }
+        float best = data[0];
+        for (float value : data) {
+            if (value > best) {
+                best = value;
+            }
+        }
+        final float top = best;
+        return result(new float[] {top}, Shape.of(), new Tensor[] {this}, g -> {
+            int ties = 0;
+            for (float value : data) {
+                if (value == top) {
+                    ties++;
+                }
+            }
+            float[] back = new float[data.length];
+            for (int i = 0; i < back.length; i++) {
+                back[i] = data[i] == top ? g[0] / ties : 0f;
+            }
+            return new float[][] {back};
+        });
+    }
+
+    /**
+     * The biggest number along one axis (PyTorch: {@code x.max(dim).values}). The gradient goes to the place that
+     * {@link #argmax(int)} names: the first one on a tie.
+     */
+    public Tensor max(int dim, boolean keepDim) {
+        Axis axis = axis(dim);
+        int[] places = places(axis);
+        float[] best = new float[places.length];
+        for (int o = 0; o < axis.outer; o++) {
+            for (int i = 0; i < axis.inner; i++) {
+                best[o * axis.inner + i] = data[axis.index(o, places[o * axis.inner + i], i)];
+            }
+        }
+        return result(best, reduced(axis, keepDim), new Tensor[] {this}, g -> {
+            float[] back = new float[data.length];
+            for (int o = 0; o < axis.outer; o++) {
+                for (int i = 0; i < axis.inner; i++) {
+                    back[axis.index(o, places[o * axis.inner + i], i)] = g[o * axis.inner + i];
+                }
+            }
+            return new float[][] {back};
+        });
+    }
+
+    /**
+     * Along one axis, the place of the biggest number: the first one on a tie. The result is listed row after row,
+     * in the shape this tensor has without that axis: for scores of shape (batch, classes), {@code argmax(-1)} is
+     * the best class of each row.
+     */
+    public int[] argmax(int dim) {
+        return places(axis(dim));
+    }
+
+    /** The place of the biggest of all the numbers, counting row after row from 0; the first one on a tie. */
+    public int argmax() {
+        return places(new Axis(0, 1, data.length, 1))[0];
+    }
+
+    private int[] places(Axis axis) {
+        if (axis.along == 0) {
+            throw new IllegalStateException("the biggest number along an axis of size 0");
+        }
+        int[] places = new int[axis.outer * axis.inner];
+        for (int o = 0; o < axis.outer; o++) {
+            for (int i = 0; i < axis.inner; i++) {
+                int at = 0;
+                for (int k = 1; k < axis.along; k++) {
+                    if (data[axis.index(o, k, i)] > data[axis.index(o, at, i)]) {
+                        at = k;
+                    }
+                }
+                places[o * axis.inner + i] = at;
+            }
+        }
+        return places;
+    }
+
+    // ----- scores to probabilities
+
+    /**
+     * Along one axis, numbers that are all above 0 and add up to 1: e^x divided by the sum of e^x. The biggest
+     * number is taken off first, so that e^x cannot overflow; the result is the same.
+     */
+    public Tensor softmax(int dim) {
+        Axis axis = axis(dim);
+        float[] y = new float[data.length];
+        for (int o = 0; o < axis.outer; o++) {
+            for (int i = 0; i < axis.inner; i++) {
+                float top = top(axis, o, i);
+                double total = 0;
+                for (int k = 0; k < axis.along; k++) {
+                    total += Math.exp(data[axis.index(o, k, i)] - top);
+                }
+                for (int k = 0; k < axis.along; k++) {
+                    y[axis.index(o, k, i)] = (float) (Math.exp(data[axis.index(o, k, i)] - top) / total);
+                }
+            }
+        }
+        return result(y, shape, new Tensor[] {this}, g -> {
+            float[] back = new float[g.length];
+            for (int o = 0; o < axis.outer; o++) {
+                for (int i = 0; i < axis.inner; i++) {
+                    double dot = 0;
+                    for (int k = 0; k < axis.along; k++) {
+                        dot += (double) g[axis.index(o, k, i)] * y[axis.index(o, k, i)];
+                    }
+                    for (int k = 0; k < axis.along; k++) {
+                        int at = axis.index(o, k, i);
+                        back[at] = (float) (y[at] * (g[at] - dot));
+                    }
+                }
+            }
+            return new float[][] {back};
+        });
+    }
+
+    /** The logarithm of {@link #softmax}, worked out directly: exact even where softmax would round to 0. */
+    public Tensor logSoftmax(int dim) {
+        Axis axis = axis(dim);
+        float[] y = new float[data.length];
+        for (int o = 0; o < axis.outer; o++) {
+            for (int i = 0; i < axis.inner; i++) {
+                float top = top(axis, o, i);
+                double total = 0;
+                for (int k = 0; k < axis.along; k++) {
+                    total += Math.exp(data[axis.index(o, k, i)] - top);
+                }
+                double logTotal = Math.log(total);
+                for (int k = 0; k < axis.along; k++) {
+                    y[axis.index(o, k, i)] = (float) (data[axis.index(o, k, i)] - top - logTotal);
+                }
+            }
+        }
+        return result(y, shape, new Tensor[] {this}, g -> {
+            float[] back = new float[g.length];
+            for (int o = 0; o < axis.outer; o++) {
+                for (int i = 0; i < axis.inner; i++) {
+                    double total = 0;
+                    for (int k = 0; k < axis.along; k++) {
+                        total += g[axis.index(o, k, i)];
+                    }
+                    for (int k = 0; k < axis.along; k++) {
+                        int at = axis.index(o, k, i);
+                        back[at] = (float) (g[at] - Math.exp(y[at]) * total);
+                    }
+                }
+            }
+            return new float[][] {back};
+        });
+    }
+
+    private float top(Axis axis, int o, int i) {
+        float top = Float.NEGATIVE_INFINITY;
+        for (int k = 0; k < axis.along; k++) {
+            top = Math.max(top, data[axis.index(o, k, i)]);
+        }
+        return top;
+    }
+
+    // ----- helpers
+
+    private Axis axis(int dim) {
+        return axisOf(shape, shape.axis(dim));
+    }
+
+    private static Axis axisOf(Shape shape, int at) {
+        int outer = 1;
+        int inner = 1;
+        for (int i = 0; i < at; i++) {
+            outer *= shape.dim(i);
+        }
+        for (int i = at + 1; i < shape.rank(); i++) {
+            inner *= shape.dim(i);
+        }
+        return new Axis(at, outer, shape.dim(at), inner);
+    }
+
+    private Shape reduced(Axis axis, boolean keepDim) {
+        return keepDim ? shape.with(axis.at, 1) : shape.without(axis.at);
+    }
+
+    /** For example "tensor(shape=(2, 3), [1.0, 2.0, 3.0, 4.0, 5.0, 6.0])"; a long tensor shows its first 8 numbers. */
+    @Override
+    public String toString() {
+        StringBuilder text = new StringBuilder("tensor(shape=").append(shape).append(", [");
+        for (int i = 0; i < Math.min(8, data.length); i++) {
+            text.append(i == 0 ? "" : ", ").append(data[i]);
+        }
+        return text.append(data.length > 8 ? ", ...])" : "])").toString();
+    }
+}
