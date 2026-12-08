@@ -106,7 +106,11 @@ public class Tensor {
 
         @Override
         public void close() {
-            GRADIENTS_ON.set(before);
+            if (before) {
+                GRADIENTS_ON.remove();  // back to the default (on), and nothing is left behind in a pooled thread
+            } else {
+                GRADIENTS_ON.set(Boolean.FALSE);
+            }
         }
     }
 
