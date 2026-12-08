@@ -23,11 +23,15 @@ print(json.dumps({"machine": {"name": "$NAME", "system": platform.system() + " "
                               "commit": subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()}}))
 PY
 for threads in 1 8; do
-  $JAVA -cp target/classes:target/bench bench.Bench $threads >> "$OUT" 2> >(grep -v incubator >&2)
-  python benchmarks/bench_torch.py $threads >> "$OUT"
+  # The 1-thread runs are held to one core where the system can do that (Linux: taskset). Otherwise PyTorch's
+  # Linear and Conv2d layers still use several cores, whatever torch.set_num_threads says.
+  ONE=""
+  if [ "$threads" = 1 ] && command -v taskset > /dev/null; then ONE="taskset -c ${BENCH_CORE:-2}"; fi
+  $ONE $JAVA -cp target/classes:target/bench bench.Bench $threads >> "$OUT" 2> >(grep -v incubator >&2)
+  $ONE python benchmarks/bench_torch.py $threads >> "$OUT"
   if [ -n "$OLD" ]; then
     javac -d target/bench-old -cp "$OLD/math/target/classes:$OLD/llm/target/classes" benchmarks/java/bench/Timer.java benchmarks/java/bench/OldEngineBench.java
-    $JAVA -cp "$OLD/math/target/classes:$OLD/llm/target/classes:target/bench-old" bench.OldEngineBench $threads >> "$OUT" 2> >(grep -v incubator >&2)
+    $ONE $JAVA -cp "$OLD/math/target/classes:$OLD/llm/target/classes:target/bench-old" bench.OldEngineBench $threads >> "$OUT" 2> >(grep -v incubator >&2)
   fi
 done
 echo "BENCH DONE $(wc -l < "$OUT") lines in $OUT"

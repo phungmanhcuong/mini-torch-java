@@ -480,7 +480,7 @@ public final class Functional {
                         int first = firstInside(j);
                         int end = endInside(j);
                         for (int oy = 0; oy < outHeight; oy++) {
-                            int y = oy * stride - padding + i;
+                            int y = i + oy * stride - padding;  // the image row this weight reads for this row of places
                             if (y < 0 || y >= height || end <= first) {
                                 continue;
                             }
@@ -509,7 +509,7 @@ public final class Functional {
                         int first = firstInside(j);
                         int end = endInside(j);
                         for (int oy = 0; oy < outHeight; oy++) {
-                            int y = oy * stride - padding + i;
+                            int y = i + oy * stride - padding;
                             if (y < 0 || y >= height) {
                                 continue;
                             }

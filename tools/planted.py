@@ -7,16 +7,18 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "src/main/java/minitorch"
 PLANTS = [  # (what, file, the right code, the wrong code)
     ("a wrong sign in the gradient of a - b", "Tensor.java",
-     "(a, b) -> a - b, (g, a, b) -> g, (g, a, b) -> -g", "(a, b) -> a - b, (g, a, b) -> g, (g, a, b) -> g"),
+     "        }, AS_IT_IS, (g, a, b, back, start, end) -> {\n            for (int i = start; i < end; i++) {\n"
+     "                back[i] = -g[i];",
+     "        }, AS_IT_IS, (g, a, b, back, start, end) -> {\n            for (int i = start; i < end; i++) {\n"
+     "                back[i] = g[i];"),
     ("Adam without its start-at-0 correction", "optim/Adam.java",
      "double stepSize = lr / (1.0 - Math.pow(beta1, steps[p]));", "double stepSize = lr;"),
     ("max pooling that looks one row too low", "nn/Functional.java",
      "int y = oy * stride - padding + i;", "int y = oy * stride - padding + i + 1;"),
     ("BatchNorm that ignores eval()", "nn/BatchNorm2d.java",
      "if (isTraining()) {", "if (isTraining() || !isTraining()) {"),
-    ("a broadcast gradient added up along the wrong axis", "Broadcast.java",
-     "steps[axis] = shape[shape.length - i] == 1 ? 0 : step;  // a repeated axis does not move",
-     "steps[axis] = shape[shape.length - i] == 1 ? 0 : step;\n            if (i == 1 && shape.length == 2 && out.length == 2 && shape[0] == 1) { steps[axis] = 0; steps[0] = 1; }"),
+    ("a broadcast gradient that adds up the first copy only", "Broadcast.java",
+     "                    sums[i] += grad[at + i];", "                    sums[i] += grad[i];"),
 ]
 
 missed = 0
