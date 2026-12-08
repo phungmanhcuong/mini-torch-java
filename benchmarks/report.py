@@ -2,7 +2,8 @@
    python benchmarks/report.py RESULTS.jsonl [BEFORE.jsonl]
 Writes docs/assets/benchmark-light.svg and benchmark-dark.svg, and replaces the part of docs/benchmarks.md between
 the two "results" marker lines. Every number in that part comes from the results file; none is typed by hand.
-BEFORE.jsonl, if given, is an earlier run of the same cases: the table "what the speed work changed" compares them."""
+BEFORE.jsonl, if given, is an earlier version's run of the same cases: the table "what the speed work changed"
+compares the two."""
 import json
 import math
 import pathlib
@@ -23,7 +24,6 @@ NAMES = {
     "digits_training_225_steps": "Digit CNN, full training (225 steps)",
     "smollm2_training_step": "SmolLM2-135M, one training step (4 examples)",
 }
-REWRITTEN = ("softmax_forward_backward", "cross_entropy_forward_backward", "layer_norm_forward_backward")
 SHORT = {
     "matmul_512": "matrix product 512", "matmul_2048x576": "matrix product 2048 × 576", "linear_forward_backward": "Linear",
     "conv2d_forward_backward": "Conv2d", "softmax_forward_backward": "softmax", "cross_entropy_forward_backward": "cross-entropy",
@@ -83,12 +83,10 @@ def tables(machine, times, before):
         out.append("")
     if before:
         out += ["### What the speed work changed", "",
-                "The first run of this benchmark showed where the time went; four operations were then rewritten "
-                "(softmax, cross-entropy, LayerNorm and RMSNorm: one pass per row, on all cores). Same machine, "
-                "mini-torch-java only, the rewritten operations only. (Work whose code did not change moved by up "
-                "to 20% between the two runs at 8 threads: that is how much one run differs from the next.)", "",
+                "Version 0.2.0 against this version: the same machine, mini-torch-java only. (At 8 threads one run "
+                "differs from the next by up to 20% on this machine, which other programs use too.)", "",
                 "| Work | Threads | Before | After | Change |", "|---|---|---|---|---|"]
-        for case in REWRITTEN:
+        for case in cases:
             for threads in sorted({key[1] for key in times}):
                 key = (case, threads, MINI)
                 if key in before and key in times:

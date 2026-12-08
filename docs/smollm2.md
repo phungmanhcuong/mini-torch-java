@@ -27,12 +27,12 @@ an 8-core ARM server:
 
 | Check | Result |
 |---|---|
-| 6 test messages, trained model: the 8 highest scores for the next token | within 1.4 parts in 1,000,000 of the biggest score, against both other programs |
+| 6 test messages, trained model: the 8 highest scores for the next token | within 1.7 parts in 1,000,000 of the biggest score, against both other programs |
 | The same 6 messages: the first 12 tokens the model writes | the same tokens in all three (the start of the JSON answer) |
-| 6 training steps from the pretrained weights, loss of step 1 | 1.869309 here, 1.869309 in small-llm-json-cpu, 1.869285 in PyTorch |
-| Loss of step 6 | 0.125832 here, 0.125867 in small-llm-json-cpu, 0.125928 in PyTorch |
-| Biggest gap over the 6 steps | 2.8 parts in 10,000 from small-llm-json-cpu, 7.6 from PyTorch; those two are 4.8 apart from each other |
-| Seconds per training step (4 examples, 8 threads) | 5.1 here, 2.1 in small-llm-json-cpu (NumPy), 2.3 in PyTorch |
+| 6 training steps from the pretrained weights, loss of step 1 | 1.869302 here, 1.869309 in small-llm-json-cpu, 1.869285 in PyTorch |
+| Loss of step 6 | 0.125840 here, 0.125867 in small-llm-json-cpu, 0.125928 in PyTorch |
+| Biggest gap over the 6 steps | 2.2 parts in 10,000 from small-llm-json-cpu, 7.0 from PyTorch; those two are 4.8 apart from each other |
+| Seconds per training step (4 examples, 8 threads) | 2.5 here, 2.1 in small-llm-json-cpu (NumPy), 2.7 in PyTorch |
 
 The first training step is the clean comparison: all three start from the same weights. After that each program's
 rounding feeds its next step, so correct programs drift apart slowly. The check therefore asks for 1 part in
@@ -64,9 +64,24 @@ fine-tuned by small-llm-json-cpu's `train.py`. The check ends with `SMOLLM CHECK
 ## What it costs
 
 One training step needs about 20 GB of memory here: every operation keeps its result until `backward()` has run,
-and the plain operations make more results than a hand-fused attention does. Speed is in
-[benchmarks](benchmarks.md). small-llm-json-cpu, which has attention and the norms fused by hand, is the better
-tool for actually fine-tuning this model on a CPU.
+and the plain operations make more results than a hand-fused attention does. In speed it is level with the other
+two programs since version 0.3.0 ([benchmarks](benchmarks.md)); memory is where small-llm-json-cpu, with attention
+and the norms fused by hand, is still the better tool for fine-tuning this model on a CPU.
+
+## A whole fine-tuning run
+
+The 81 training steps of one of small-llm-json-cpu's own runs (8 examples per step, the same batches and learning
+rates, read from that run's record) were done again with this library, and the result was tested with
+small-llm-json-cpu's tester on its 600 test messages:
+
+| | This library | small-llm-json-cpu's Java engine |
+|---|---|---|
+| Loss of each of the 81 steps | within 0.0004 of the other run's, 78 of 81 the same to 4 decimals | |
+| Time for the 81 steps | 6.6 minutes (while other programs used the server) | 8.5 minutes |
+| Answers fully right: same patterns / new patterns / written by another model | 97.0% / 92.5% / 96.5% | 97.0% / 92.5% / 96.5% |
+| 60 of the test messages answered by this library's own `write` | the same text as the tester's for all 60 | |
+
+(A batch of 8 examples is run as two halves whose gradients add up to the whole batch's: that fits in 22 GB.)
 
 ---
 [README](../README.md) · [Getting started](getting-started.md) · [PyTorch to Java](pytorch-to-java.md) · [How it works](how-it-works.md) · [Accuracy](accuracy.md) · [Benchmarks](benchmarks.md) · [SmolLM2](smollm2.md) · [Differences](differences.md)

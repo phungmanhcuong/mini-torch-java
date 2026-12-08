@@ -37,19 +37,26 @@ import java.util.Set;
  * except where they hand back the tensor itself.)
  */
 public class Tensor {
-    /** Given a tensor's gradient, one gradient (or null) per parent. It must not change the gradient it is given. */
+    /**
+     * Given a tensor's gradient, one gradient (or null) per parent. It must not change the gradient it is given, and
+     * the arrays it returns are handed over: it must not keep or change them afterwards (it may return the array it
+     * was given).
+     */
     public interface PassBack {
         float[][] apply(float[] grad);
     }
 
-    /** y = f(x) for one number. */
+    /**
+     * y = f(x) for the numbers from start to end. Each operation brings its own loop: Java then compiles that loop
+     * on its own, and turns the simple ones into vector instructions (one call per number would prevent that).
+     */
     private interface Unary {
-        float apply(float x);
+        void apply(float[] x, float[] y, int start, int end);
     }
 
-    /** A result worked out from its two inputs. */
+    /** A result worked out from its two inputs, for the numbers from start to end. */
     private interface Binary {
-        float apply(float a, float b);
+        void apply(float[] a, float[] b, float[] y, int start, int end);
     }
 
     /**
@@ -58,8 +65,11 @@ public class Tensor {
      * slope", so that each one can use the form that neither overflows nor turns 0 times infinity into a NaN.
      */
     private interface Back {
-        float apply(float g, float a, float b);
+        void apply(float[] g, float[] a, float[] b, float[] back, int start, int end);
     }
+
+    /** The gradient passes through as it is (add; the first side of sub): no new array is needed. */
+    private static final Back AS_IT_IS = null;
 
     /** The loops along one axis: {@code outer} blocks, each of {@code along} steps, each of {@code inner} numbers. */
     private record Axis(int at, int outer, int along, int inner) {
@@ -68,6 +78,7 @@ public class Tensor {
         }
     }
 
+    private static final int SUM_PIECE = 4096;
     private static final Tensor[] NO_PARENTS = new Tensor[0];
     private static final boolean[] NO_FLAGS = new boolean[0];
     /** Per thread, as in PyTorch: switching gradients off in one thread does not switch them off in another. */
@@ -265,6 +276,7 @@ public class Tensor {
                                             + "without gradients (inside noGrad(), by detach(), or from plain numbers)");
         }
         Map<Tensor, float[]> waiting = new IdentityHashMap<>();  // gradients that reached a tensor, not passed on yet
+        Set<float[]> kept = Collections.newSetFromMap(new IdentityHashMap<>());  // arrays a weight has kept as its own
         waiting.put(this, gradient.clone());
         List<Tensor> order = inOrder();
         for (int i = order.size() - 1; i >= 0; i--) {  // from the loss back toward the weights
@@ -275,7 +287,10 @@ public class Tensor {
             }
             if (node.passBack == null) {  // a weight or an input: keep its gradient, always in an array of its own
                 if (node.requiresGrad) {  // not if it was switched off since the operation, as in PyTorch
-                    node.grad = node.grad == null ? nodeGrad.clone() : plus(node.grad, nodeGrad);
+                    // One array can arrive at two weights (a + b hands the same gradient to both): the first one
+                    // keeps it, the second one gets a copy.
+                    node.grad = node.grad != null ? plus(node.grad, nodeGrad)
+                                                  : kept.add(nodeGrad) ? nodeGrad : nodeGrad.clone();
                 }
                 continue;
             }
@@ -341,11 +356,7 @@ public class Tensor {
         float[] a = Broadcast.expand(data, shape, out);
         float[] b = Broadcast.expand(other.data, other.shape, out);
         float[] y = new float[out.count()];
-        Threads.parallelFor(y.length, Threads.PIECE, (start, end) -> {
-            for (int i = start; i < end; i++) {
-                y[i] = f.apply(a[i], b[i]);
-            }
-        });
+        Threads.parallelFor(y.length, Threads.PIECE, (start, end) -> f.apply(a, b, y, start, end));
         boolean forThis = requiresGrad;  // as they are now: the work is skipped for a side that wants no gradient
         boolean forOther = other.requiresGrad;
         return result(y, out, new Tensor[] {this, other}, g -> new float[][] {
@@ -353,32 +364,68 @@ public class Tensor {
             forOther ? Broadcast.reduce(back(g, a, b, backB), out, other.shape) : null});
     }
 
+    /** The gradient to pass back, by the operation's rule. (Gradient arrays are never changed, so one may be shared.) */
     private static float[] back(float[] g, float[] a, float[] b, Back rule) {
+        if (rule == AS_IT_IS) {
+            return g;
+        }
         float[] back = new float[g.length];
-        Threads.parallelFor(g.length, Threads.PIECE, (start, end) -> {
-            for (int i = start; i < end; i++) {
-                back[i] = rule.apply(g[i], a[i], b[i]);
-            }
-        });
+        Threads.parallelFor(g.length, Threads.PIECE, (start, end) -> rule.apply(g, a, b, back, start, end));
         return back;
     }
 
     public Tensor add(Tensor other) {
-        return binary(other, (a, b) -> a + b, (g, a, b) -> g, (g, a, b) -> g);
+        return binary(other, (a, b, y, start, end) -> {
+            for (int i = start; i < end; i++) {
+                y[i] = a[i] + b[i];
+            }
+        }, AS_IT_IS, AS_IT_IS);
     }
 
     public Tensor sub(Tensor other) {
-        return binary(other, (a, b) -> a - b, (g, a, b) -> g, (g, a, b) -> -g);
+        return binary(other, (a, b, y, start, end) -> {
+            for (int i = start; i < end; i++) {
+                y[i] = a[i] - b[i];
+            }
+        }, AS_IT_IS, (g, a, b, back, start, end) -> {
+            for (int i = start; i < end; i++) {
+                back[i] = -g[i];
+            }
+        });
     }
 
     public Tensor mul(Tensor other) {
-        return binary(other, (a, b) -> a * b, (g, a, b) -> g * b, (g, a, b) -> g * a);
+        return binary(other, (a, b, y, start, end) -> {
+            for (int i = start; i < end; i++) {
+                y[i] = a[i] * b[i];
+            }
+        }, (g, a, b, back, start, end) -> {
+            for (int i = start; i < end; i++) {
+                back[i] = g[i] * b[i];
+            }
+        }, (g, a, b, back, start, end) -> {
+            for (int i = start; i < end; i++) {
+                back[i] = g[i] * a[i];
+            }
+        });
     }
 
     public Tensor div(Tensor other) {
         // For a: g / b, not g * (1 / b), and for b: a / b / b, not a / (b * b). With a very small or very big b the
         // other forms overflow or round to 0 where the gradient itself still fits in a 32-bit number.
-        return binary(other, (a, b) -> a / b, (g, a, b) -> g / b, (g, a, b) -> -g * (a / b / b));
+        return binary(other, (a, b, y, start, end) -> {
+            for (int i = start; i < end; i++) {
+                y[i] = a[i] / b[i];
+            }
+        }, (g, a, b, back, start, end) -> {
+            for (int i = start; i < end; i++) {
+                back[i] = g[i] / b[i];
+            }
+        }, (g, a, b, back, start, end) -> {
+            for (int i = start; i < end; i++) {
+                back[i] = -g[i] * (a[i] / b[i] / b[i]);
+            }
+        });
     }
 
     // ----- one tensor, number by number
@@ -387,11 +434,7 @@ public class Tensor {
     private Tensor unary(Unary f, Back rule) {
         float[] x = data;
         float[] y = new float[x.length];
-        Threads.parallelFor(y.length, Threads.PIECE, (start, end) -> {
-            for (int i = start; i < end; i++) {
-                y[i] = f.apply(x[i]);
-            }
-        });
+        Threads.parallelFor(y.length, Threads.PIECE, (start, end) -> f.apply(x, y, start, end));
         return result(y, shape, new Tensor[] {this}, g -> new float[][] {back(g, x, y, rule)});
     }
 
@@ -399,26 +442,58 @@ public class Tensor {
 
     public Tensor add(double number) {
         float n = (float) number;
-        return unary(x -> x + n, (g, x, y) -> g);
+        return unary((x, y, start, end) -> {
+            for (int i = start; i < end; i++) {
+                y[i] = x[i] + n;
+            }
+        }, AS_IT_IS);
     }
 
     public Tensor sub(double number) {
         float n = (float) number;
-        return unary(x -> x - n, (g, x, y) -> g);
+        return unary((x, y, start, end) -> {
+            for (int i = start; i < end; i++) {
+                y[i] = x[i] - n;
+            }
+        }, AS_IT_IS);
     }
 
     public Tensor mul(double number) {
         float n = (float) number;
-        return unary(x -> x * n, (g, x, y) -> g * n);
+        return unary((x, y, start, end) -> {
+            for (int i = start; i < end; i++) {
+                y[i] = x[i] * n;
+            }
+        }, (g, x, y, back, start, end) -> {
+            for (int i = start; i < end; i++) {
+                back[i] = g[i] * n;
+            }
+        });
     }
 
     public Tensor div(double number) {
         float n = (float) number;
-        return unary(x -> x / n, (g, x, y) -> g / n);
+        return unary((x, y, start, end) -> {
+            for (int i = start; i < end; i++) {
+                y[i] = x[i] / n;
+            }
+        }, (g, x, y, back, start, end) -> {
+            for (int i = start; i < end; i++) {
+                back[i] = g[i] / n;
+            }
+        });
     }
 
     public Tensor neg() {
-        return unary(x -> -x, (g, x, y) -> -g);
+        return unary((x, y, start, end) -> {
+            for (int i = start; i < end; i++) {
+                y[i] = -x[i];
+            }
+        }, (g, x, y, back, start, end) -> {
+            for (int i = start; i < end; i++) {
+                back[i] = -g[i];
+            }
+        });
     }
 
     /** x to the power p. The slope is p times x to the power p - 1; for p = 0 it is 0 everywhere, as in PyTorch. */
@@ -429,25 +504,65 @@ public class Tensor {
             Arrays.fill(ones, 1f);
             return result(ones, shape, new Tensor[] {this}, g -> new float[][] {new float[g.length]});
         }
-        return unary(x -> (float) Math.pow(x, p), (g, x, y) -> g * (p * (float) Math.pow(x, p - 1.0)));
+        return unary((x, y, start, end) -> {
+            for (int i = start; i < end; i++) {
+                y[i] = (float) Math.pow(x[i], p);
+            }
+        }, (g, x, y, back, start, end) -> {
+            for (int i = start; i < end; i++) {
+                back[i] = g[i] * (p * (float) Math.pow(x[i], p - 1.0));
+            }
+        });
     }
 
     public Tensor exp() {
-        return unary(x -> (float) Math.exp(x), (g, x, y) -> g * y);
+        return unary((x, y, start, end) -> {
+            for (int i = start; i < end; i++) {
+                y[i] = (float) Math.exp(x[i]);
+            }
+        }, (g, x, y, back, start, end) -> {
+            for (int i = start; i < end; i++) {
+                back[i] = g[i] * y[i];
+            }
+        });
     }
 
     /** The natural logarithm. */
     public Tensor log() {
-        return unary(x -> (float) Math.log(x), (g, x, y) -> g / x);
+        return unary((x, y, start, end) -> {
+            for (int i = start; i < end; i++) {
+                y[i] = (float) Math.log(x[i]);
+            }
+        }, (g, x, y, back, start, end) -> {
+            for (int i = start; i < end; i++) {
+                back[i] = g[i] / x[i];
+            }
+        });
     }
 
     public Tensor sqrt() {
-        return unary(x -> (float) Math.sqrt(x), (g, x, y) -> g / (2f * y));
+        return unary((x, y, start, end) -> {
+            for (int i = start; i < end; i++) {
+                y[i] = (float) Math.sqrt(x[i]);
+            }
+        }, (g, x, y, back, start, end) -> {
+            for (int i = start; i < end; i++) {
+                back[i] = g[i] / (2f * y[i]);
+            }
+        });
     }
 
     /** The size of each number without its sign. The slope at 0 is 0, as in PyTorch. */
     public Tensor abs() {
-        return unary(Math::abs, (g, x, y) -> g * Math.signum(x));
+        return unary((x, y, start, end) -> {
+            for (int i = start; i < end; i++) {
+                y[i] = Math.abs(x[i]);
+            }
+        }, (g, x, y, back, start, end) -> {
+            for (int i = start; i < end; i++) {
+                back[i] = g[i] * Math.signum(x[i]);
+            }
+        });
     }
 
     /**
@@ -471,12 +586,28 @@ public class Tensor {
     }
 
     public Tensor tanh() {
-        return unary(x -> (float) Math.tanh(x), (g, x, y) -> g * (1f - y * y));
+        return unary((x, y, start, end) -> {
+            for (int i = start; i < end; i++) {
+                y[i] = (float) Math.tanh(x[i]);
+            }
+        }, (g, x, y, back, start, end) -> {
+            for (int i = start; i < end; i++) {
+                back[i] = g[i] * (1f - y[i] * y[i]);
+            }
+        });
     }
 
     /** 1 / (1 + e^-x): any number becomes a number between 0 and 1. */
     public Tensor sigmoid() {
-        return unary(x -> (float) (1.0 / (1.0 + Math.exp(-x))), (g, x, y) -> g * (y * (1f - y)));
+        return unary((x, y, start, end) -> {
+            for (int i = start; i < end; i++) {
+                y[i] = (float) (1.0 / (1.0 + Math.exp(-x[i])));
+            }
+        }, (g, x, y, back, start, end) -> {
+            for (int i = start; i < end; i++) {
+                back[i] = g[i] * (y[i] * (1f - y[i]));
+            }
+        });
     }
 
     /**
@@ -484,9 +615,15 @@ public class Tensor {
      * small negative ones. With s = sigmoid(x), the slope is s + x * s * (1 - s).
      */
     public Tensor silu() {
-        return unary(x -> (float) (x / (1.0 + Math.exp(-x))), (g, x, y) -> {
-            double s = 1.0 / (1.0 + Math.exp(-x));
-            return (float) (g * (s + x * s * (1.0 - s)));
+        return unary((x, y, start, end) -> {
+            for (int i = start; i < end; i++) {
+                y[i] = (float) (x[i] / (1.0 + Math.exp(-x[i])));
+            }
+        }, (g, x, y, back, start, end) -> {
+            for (int i = start; i < end; i++) {
+                double s = 1.0 / (1.0 + Math.exp(-x[i]));
+                back[i] = (float) (g[i] * (s + x[i] * s * (1.0 - s)));
+            }
         });
     }
 
@@ -528,10 +665,10 @@ public class Tensor {
             int rows = shape.without(-1).count();  // every axis but the last counts rows
             Matrix a = new Matrix(data, rows, k);
             Matrix b = new Matrix(other.data, k, n);
-            return result(a.times(b).data(), shape.with(-1, n), new Tensor[] {this, other}, g -> {
+            return result(a.times(b), shape.with(-1, n), new Tensor[] {this, other}, g -> {
                 Matrix gm = new Matrix(g, rows, n);
-                return new float[][] {forThis ? gm.times(b.transpose()).data() : null,
-                                      forOther ? a.transpose().times(gm).data() : null};
+                return new float[][] {forThis ? gm.times(b.transpose()) : null,
+                                      forOther ? a.transpose().times(gm) : null};
             });
         }
         Shape batch = leading(shape).broadcast(leading(other.shape));
@@ -544,17 +681,21 @@ public class Tensor {
         float[] y = new float[out.count()];
         Threads.parallelFor(count, 1, (start, end) -> {
             for (int t = start; t < end; t++) {
-                Matrix.copyOf(a, t * m * k, m, k).timesHere(Matrix.copyOf(b, t * k * n, k, n)).copyInto(y, t * m * n);
+                Matrix.part(a, t * m * k, m, k).timesInto(Matrix.part(b, t * k * n, k, n), y, t * m * n, false);
             }
         });
         return result(y, out, new Tensor[] {this, other}, g -> {
-            float[] ga = new float[a.length];
-            float[] gb = new float[b.length];
+            float[] ga = forThis ? new float[a.length] : null;
+            float[] gb = forOther ? new float[b.length] : null;
             Threads.parallelFor(count, 1, (start, end) -> {
                 for (int t = start; t < end; t++) {
-                    Matrix gm = Matrix.copyOf(g, t * m * n, m, n);
-                    gm.timesHere(Matrix.copyOf(b, t * k * n, k, n).transpose()).copyInto(ga, t * m * k);
-                    Matrix.copyOf(a, t * m * k, m, k).transpose().timesHere(gm).copyInto(gb, t * k * n);
+                    Matrix gm = Matrix.part(g, t * m * n, m, n);
+                    if (forThis) {
+                        gm.timesInto(Matrix.part(b, t * k * n, k, n).transpose(), ga, t * m * k, false);
+                    }
+                    if (forOther) {
+                        Matrix.part(a, t * m * k, m, k).transpose().timesInto(gm, gb, t * k * n, false);
+                    }
                 }
             });
             return new float[][] {forThis ? Broadcast.reduce(ga, fullA, shape) : null,
@@ -822,8 +963,8 @@ public class Tensor {
     /** The sum of every number, as one number. */
     public Tensor sum() {
         double total = 0;
-        for (float value : data) {
-            total += value;
+        for (int at = 0; at < data.length; at += SUM_PIECE) {  // piece by piece, so that long sums stay exact
+            total += Rows.sum(data, at, Math.min(SUM_PIECE, data.length - at));
         }
         return result(new float[] {(float) total}, Shape.of(), new Tensor[] {this}, g -> {
             float[] back = new float[data.length];
@@ -980,7 +1121,18 @@ public class Tensor {
     public Tensor softmax(int dim) {
         Axis axis = axis(dim);
         float[] y = new float[data.length];
+        int n = axis.along;
+        boolean rows = axis.inner == 1;  // the last axis: each line is a row of numbers next to each other
         lines(axis, (o, i) -> {
+            if (rows) {
+                int at = o * n;
+                Rows.expScaled(data, at, n, Rows.max(data, at, n), 1f, y, at);
+                float share = (float) (1.0 / Rows.sum(y, at, n));
+                for (int k = at; k < at + n; k++) {
+                    y[k] *= share;
+                }
+                return;
+            }
             float top = top(axis, o, i);
             double total = 0;
             for (int k = 0; k < axis.along; k++) {
@@ -993,6 +1145,14 @@ public class Tensor {
         return result(y, shape, new Tensor[] {this}, g -> {
             float[] back = new float[g.length];
             lines(axis, (o, i) -> {
+                if (rows) {
+                    int at = o * n;
+                    float dot = (float) Rows.dot(g, at, y, at, n);
+                    for (int k = at; k < at + n; k++) {
+                        back[k] = y[k] * (g[k] - dot);
+                    }
+                    return;
+                }
                 double dot = 0;
                 for (int k = 0; k < axis.along; k++) {
                     dot += (double) g[axis.index(o, k, i)] * y[axis.index(o, k, i)];
@@ -1010,7 +1170,18 @@ public class Tensor {
     public Tensor logSoftmax(int dim) {
         Axis axis = axis(dim);
         float[] y = new float[data.length];
+        int n = axis.along;
+        boolean rows = axis.inner == 1;
         lines(axis, (o, i) -> {
+            if (rows) {
+                int at = o * n;
+                float top = Rows.max(data, at, n);
+                double logTotal = Rows.logSumExp(data, at, n, top);
+                for (int k = at; k < at + n; k++) {
+                    y[k] = (float) (data[k] - top - logTotal);
+                }
+                return;
+            }
             float top = top(axis, o, i);
             double total = 0;
             for (int k = 0; k < axis.along; k++) {
@@ -1024,6 +1195,14 @@ public class Tensor {
         return result(y, shape, new Tensor[] {this}, g -> {
             float[] back = new float[g.length];
             lines(axis, (o, i) -> {
+                if (rows) {
+                    int at = o * n;
+                    Rows.expScaled(y, at, n, 0f, (float) Rows.sum(g, at, n), back, at);  // y is never above 0
+                    for (int k = at; k < at + n; k++) {
+                        back[k] = g[k] - back[k];
+                    }
+                    return;
+                }
                 double total = 0;
                 for (int k = 0; k < axis.along; k++) {
                     total += g[axis.index(o, k, i)];

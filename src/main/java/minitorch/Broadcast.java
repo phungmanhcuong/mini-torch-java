@@ -40,6 +40,27 @@ final class Broadcast {
         return steps;
     }
 
+    /**
+     * Whether `shape` (not counting sizes of 1 in front) is the end of `out`, as (576) or (1, 576) is the end of
+     * (8, 40, 576): broadcasting then repeats the whole array, nothing inside it.
+     */
+    private static boolean isEnd(int[] shape, int[] out) {
+        int skip = 0;
+        while (skip < shape.length && shape[skip] == 1) {
+            skip++;
+        }
+        int real = shape.length - skip;
+        if (real == 0 || real > out.length) {
+            return false;
+        }
+        for (int i = 1; i <= real; i++) {
+            if (shape[shape.length - i] != out[out.length - i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** The numbers of an array of `shape`, repeated to fill `out`. The array itself when the two shapes are equal. */
     static float[] expand(float[] data, Shape from, Shape to) {
         if (from.equals(to)) {
@@ -52,12 +73,24 @@ final class Broadcast {
             Arrays.fill(full, data[0]);
             return full;
         }
+        if (isEnd(shape, out)) {  // the usual case, a bias: the whole array again and again
+            for (int at = 0; at < full.length; at += data.length) {
+                System.arraycopy(data, 0, full, at, data.length);
+            }
+            return full;
+        }
         int[] steps = steps(shape, out);
         int[] place = new int[out.length];
+        int last = out.length - 1;
+        int run = out[last];  // the last axis in one go: a run of numbers, or one number repeated
         int at = 0;
-        for (int i = 0; i < full.length; i++) {
-            full[i] = data[at];
-            for (int axis = out.length - 1; axis >= 0; axis--) {  // the next place, like an odometer
+        for (int i = 0; i < full.length; i += run) {
+            if (steps[last] == 0) {
+                Arrays.fill(full, i, i + run, data[at]);
+            } else {
+                System.arraycopy(data, at, full, i, run);
+            }
+            for (int axis = last - 1; axis >= 0; axis--) {  // the next place, like an odometer
                 place[axis]++;
                 at += steps[axis];
                 if (place[axis] < out[axis]) {
@@ -82,13 +115,31 @@ final class Broadcast {
             for (float value : grad) {
                 sums[0] += value;
             }
+        } else if (isEnd(shape, out)) {  // the usual case, a bias: one copy of the gradient after the other
+            for (int at = 0; at < grad.length; at += sums.length) {
+                for (int i = 0; i < sums.length; i++) {
+                    sums[i] += grad[at + i];
+                }
+            }
         } else {
             int[] steps = steps(shape, out);
             int[] place = new int[out.length];
+            int last = out.length - 1;
+            int run = out[last];
             int to = 0;
-            for (float value : grad) {
-                sums[to] += value;
-                for (int axis = out.length - 1; axis >= 0; axis--) {
+            for (int i = 0; i < grad.length; i += run) {
+                if (steps[last] == 0) {  // the whole run belongs to one number
+                    double sum = 0;
+                    for (int j = 0; j < run; j++) {
+                        sum += grad[i + j];
+                    }
+                    sums[to] += sum;
+                } else {
+                    for (int j = 0; j < run; j++) {
+                        sums[to + j] += grad[i + j];
+                    }
+                }
+                for (int axis = last - 1; axis >= 0; axis--) {
                     place[axis]++;
                     to += steps[axis];
                     if (place[axis] < out[axis]) {

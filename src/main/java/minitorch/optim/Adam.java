@@ -2,6 +2,7 @@ package minitorch.optim;
 
 import java.util.List;
 
+import minitorch.Threads;
 import minitorch.nn.Parameter;
 
 /**
@@ -79,20 +80,25 @@ public class Adam extends Optimizer {
             steps[p]++;  // counted per weight: a weight that sat out a step is not corrected as if it had taken it
             double stepSize = lr / (1.0 - Math.pow(beta1, steps[p]));
             double vScale = Math.sqrt(1.0 - Math.pow(beta2, steps[p]));
-            for (int i = 0; i < w.length; i++) {
-                double weight = w[i];
-                double slope = g[i];
-                if (weightDecay != 0.0) {  // skipped at 0, as in PyTorch
-                    if (decoupled()) {
-                        weight *= 1.0 - lr * weightDecay;  // PyTorch's form, to the letter
-                    } else {
-                        slope += weightDecay * weight;
+            float[] mean = m[p];
+            float[] meanOfSquares = v[p];
+            // Every weight is updated on its own, so the weights are shared out between the threads.
+            Threads.parallelFor(w.length, Threads.PIECE, (start, end) -> {
+                for (int i = start; i < end; i++) {
+                    double weight = w[i];
+                    double slope = g[i];
+                    if (weightDecay != 0.0) {  // skipped at 0, as in PyTorch
+                        if (decoupled()) {
+                            weight *= 1.0 - lr * weightDecay;  // PyTorch's form, to the letter
+                        } else {
+                            slope += weightDecay * weight;
+                        }
                     }
+                    mean[i] = (float) (beta1 * mean[i] + (1.0 - beta1) * slope);
+                    meanOfSquares[i] = (float) (beta2 * meanOfSquares[i] + (1.0 - beta2) * slope * slope);
+                    w[i] = (float) (weight - stepSize * mean[i] / (Math.sqrt(meanOfSquares[i]) / vScale + eps));
                 }
-                m[p][i] = (float) (beta1 * m[p][i] + (1.0 - beta1) * slope);
-                v[p][i] = (float) (beta2 * v[p][i] + (1.0 - beta2) * slope * slope);
-                w[i] = (float) (weight - stepSize * m[p][i] / (Math.sqrt(v[p][i]) / vScale + eps));
-            }
+            });
         }
     }
 }

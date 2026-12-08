@@ -3,6 +3,30 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-08
+
+Speed. The same results (every test passes unchanged), several times faster: the benchmark page has the numbers
+against PyTorch and against version 0.2.0.
+
+### Changed
+- The matrix product works on blocks of 4 rows by 6 vectors, from packed copies of both tables that the inner loop
+  reads from place 0, so Java leaves the bounds checks out of it. A transposed table is read in place ("turned"),
+  never copied.
+- `Linear` and `Conv2d` are one operation each (they were a chain of four): no transposed copy of the weights, the
+  bias added in place, a convolution's windows copied as runs, one matrix product per image.
+- Every operation on single numbers (add, mul, exp, ...) has its own loop, which Java compiles to vector
+  instructions. Softmax, cross-entropy and the norms use vector loops with their own e^x
+  ([`VectorRows`](src/main/java/minitorch/VectorRows.java)).
+- The worker threads stay awake for a fraction of a millisecond after a loop, so the next loop starts at once
+  ([`Threads`](src/main/java/minitorch/Threads.java)). `Adam` and gradient clipping use all threads.
+- A weight keeps the gradient array it is handed instead of a copy of it.
+- The benchmark holds the 1-thread runs of every engine to one core (`taskset`): PyTorch's `Linear` and `Conv2d`
+  use several cores otherwise, whatever `torch.set_num_threads` says.
+
+### Added
+- `Matrix` (a table read inside an array, also transposed, without copying) and `Rows` (sums over one row) are
+  public, for code that builds its own operations with `Tensor.result`.
+
 ## [0.2.0] - 2026-12-08
 
 A real language model runs on the library, the speed is measured against PyTorch, and the documents are split into

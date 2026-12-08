@@ -1,20 +1,19 @@
 package minitorch;
 
-import java.util.Arrays;
-
 /**
  * A table of 32-bit numbers with rows and columns, for the one piece of matrix arithmetic that takes almost all of
  * a training step: the product. {@link Tensor#matmul} uses it inside and returns a tensor.
  *
- * <p>The numbers sit in one array, row after row: the number in row r, column c is {@code data[r * columns + c]}.
- * A Matrix does not copy the array it is given, so a tensor's own numbers can be read as a table at no cost. An
- * operation never changes its matrix; it returns a new one. A Matrix is plain numbers: it does not remember how it
- * was made, so no gradient flows through it. Only a {@link Tensor} does that.
+ * <p>A Matrix is a way of reading numbers that lie in an array, not a copy of them: a tensor's own numbers can be
+ * read as a table at no cost, and so can one table out of a longer array ({@link #part}). The numbers lie row after
+ * row. {@link #transpose} copies nothing either: it gives the same numbers read the other way (a "turned" table,
+ * which lies column after column), and the product knows how to read both. A Matrix is plain numbers: it does not
+ * remember how it was made, so no gradient flows through it. Only a {@link Tensor} does that.
  *
  * <p>{@link #times} hands the arrays to a {@link MatrixProduct}: the fast vector loops when Java has them, the plain
  * loops otherwise.
  */
-final class Matrix {
+public final class Matrix {
     /**
      * Whether the faster product ({@link VectorMatMul}) can run: Java was started with
      * {@code --add-modules jdk.incubator.vector}. Without it, the plain loops of {@link MatMul} do the work.
@@ -25,77 +24,65 @@ final class Matrix {
     private static final MatrixProduct PRODUCT = VECTORS ? new VectorMatMul() : new MatMul();
 
     private final float[] data;
+    private final int from;
     private final int rows;
     private final int columns;
+    private final boolean turned;  // the numbers lie column after column
 
-    /** The array as a (rows x columns) table. The array is used as it is, not copied. */
-    Matrix(float[] data, int rows, int columns) {
+    /** The whole array as a (rows x columns) table. */
+    public Matrix(float[] data, int rows, int columns) {
+        this(whole(data, rows, columns), 0, rows, columns, false);
+    }
+
+    /** The array, if it holds exactly a (rows x columns) table. */
+    private static float[] whole(float[] data, int rows, int columns) {
         if (rows < 0 || columns < 0 || (long) rows * columns != data.length) {
             throw new IllegalArgumentException("a " + rows + " x " + columns + " matrix does not hold " + data.length
                                                + " numbers");
         }
-        this.data = data;
-        this.rows = rows;
-        this.columns = columns;
-    }
-
-    /** A copy of one (rows x columns) table out of a longer array, starting at number {@code from}. */
-    static Matrix copyOf(float[] source, int from, int rows, int columns) {
-        if (from < 0 || rows < 0 || columns < 0 || (long) from + (long) rows * columns > source.length) {
-            throw new IndexOutOfBoundsException("a " + rows + " x " + columns + " table from number " + from
-                                                + " does not lie inside an array of " + source.length);
-        }
-        return new Matrix(Arrays.copyOfRange(source, from, from + rows * columns), rows, columns);
-    }
-
-    /** The numbers, row after row: the matrix's own array, so do not change it. */
-    float[] data() {
         return data;
     }
 
-    /** The matrix product A . B on all threads: (m x k) times (k x n) gives (m x n). */
-    Matrix times(Matrix other) {
-        return product(other, true);
+    private Matrix(float[] data, int from, int rows, int columns, boolean turned) {
+        if (from < 0 || rows < 0 || columns < 0 || (long) from + (long) rows * columns > data.length) {
+            throw new IndexOutOfBoundsException("a " + rows + " x " + columns + " table from number " + from
+                                                + " does not lie inside an array of " + data.length);
+        }
+        this.data = data;
+        this.from = from;
+        this.rows = rows;
+        this.columns = columns;
+        this.turned = turned;
     }
 
-    /** The same on this thread only (for many small products that are themselves shared out between threads). */
-    Matrix timesHere(Matrix other) {
-        return product(other, false);
+    /** One (rows x columns) table inside a longer array, starting at number {@code from}. Nothing is copied. */
+    public static Matrix part(float[] source, int from, int rows, int columns) {
+        return new Matrix(source, from, rows, columns, false);
     }
 
-    private Matrix product(Matrix other, boolean allThreads) {
+    /** The matrix product A . B on all threads, as a new array, row after row: (m x k) times (k x n) gives (m x n). */
+    public float[] times(Matrix other) {
+        float[] product = new float[rows * other.columns];
+        timesInto(other, product, 0, true);
+        return product;
+    }
+
+    /**
+     * The product written into {@code target} from number {@code at}, where zeros must be; on all threads or, for
+     * many small products that are themselves shared out between threads, on this thread only.
+     */
+    public void timesInto(Matrix other, float[] target, int at, boolean allThreads) {
         if (columns != other.rows) {
             throw new IllegalArgumentException("cannot multiply " + this + " by " + other + ": the first one's columns "
                                                + "must match the second one's rows");
         }
-        return new Matrix(PRODUCT.multiply(data, other.data, rows, columns, other.columns, allThreads), rows,
-                          other.columns);
+        PRODUCT.multiply(data, from, turned, other.data, other.from, other.turned, target, at, rows, columns,
+                         other.columns, allThreads);
     }
 
-    /** Rows become columns: (rows x columns) gives (columns x rows). Big tables on all threads. */
-    Matrix transpose() {
-        float[] t = new float[data.length];
-        int block = 32;  // in small squares, so both tables are read and written near where they were last touched
-        int bands = (rows + block - 1) / block;
-        Threads.parallelFor(bands, Math.max(1, (1 << 16) / Math.max(1, block * columns)), (first, last) -> {
-            for (int r0 = first * block; r0 < Math.min(rows, last * block); r0 += block) {
-                for (int c0 = 0; c0 < columns; c0 += block) {
-                    int r1 = Math.min(rows, r0 + block);
-                    int c1 = Math.min(columns, c0 + block);
-                    for (int r = r0; r < r1; r++) {
-                        for (int c = c0; c < c1; c++) {
-                            t[c * rows + r] = data[r * columns + c];
-                        }
-                    }
-                }
-            }
-        });
-        return new Matrix(t, columns, rows);
-    }
-
-    /** Writes the numbers into a longer array, starting at number {@code at}. */
-    void copyInto(float[] target, int at) {
-        System.arraycopy(data, 0, target, at, data.length);
+    /** Rows become columns: (rows x columns) gives (columns x rows). The same numbers, read the other way. */
+    public Matrix transpose() {
+        return new Matrix(data, from, columns, rows, !turned);
     }
 
     @Override

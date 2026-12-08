@@ -34,6 +34,7 @@ where it behaves differently on purpose.
 | Class numbers and token ids | a tensor of whole numbers | an `int[]` | there is one number type, 32-bit floats |
 | `torch.save` | pickle | safetensors | reading a file must never run code |
 | Random numbers | PyTorch's generator | Java's | the same seed gives the same numbers on every run, but not PyTorch's |
+| A softmax share smaller than about e^-87 | a tiny number, down to e^-103 | 0 | the fast e^x works with normal 32-bit numbers only; the gap is below 0.00000000000000000000000000000000000001 |
 
 ---
 [README](../README.md) · [Getting started](getting-started.md) · [PyTorch to Java](pytorch-to-java.md) · [How it works](how-it-works.md) · [Accuracy](accuracy.md) · [Benchmarks](benchmarks.md) · [SmolLM2](smollm2.md) · [Differences](differences.md)

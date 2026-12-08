@@ -17,7 +17,7 @@
 
 ---
 
-mini-torch-java is a library of about 5,000 lines of Java 17 with no dependencies. It has the parts that a normal
+mini-torch-java is a library of about 6,000 lines of Java 17 with no dependencies. It has the parts that a normal
 PyTorch training program uses: tensors that find their own gradients, layers, losses, optimizers, a data loader and
 weight files. It is made for reading and learning, one idea per class, each explained in plain words. It is not a
 replacement for PyTorch (CPU only, 32-bit numbers only, far fewer operations).
@@ -129,7 +129,7 @@ Every operation makes a new tensor that remembers its inputs and how to pass a g
   </picture>
 </p>
 
-<p align="center"><em>On an 8-core ARM server: a matrix product takes 1.6 times as long as in PyTorch, a training step of the small digit model about the same, a training step of SmolLM2 2.2 times as long. Bars show time relative to PyTorch (log scale). Method and numbers: <a href="docs/benchmarks.md">benchmarks</a>.</em></p>
+<p align="center"><em>On an 8-core ARM server, against PyTorch: training the small digit model takes half the time on one core and a fifth at 8 threads; cross-entropy half the time; a training step of SmolLM2 about the same (2.5 s against 2.7 s); a large matrix product on one core 1.2 to 1.3 times as long. Bars show time relative to PyTorch (log scale; left of the line is faster). Method and numbers: <a href="docs/benchmarks.md">benchmarks</a>.</em></p>
 
 ## Documentation
 
