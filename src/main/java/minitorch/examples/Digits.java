@@ -40,7 +40,8 @@ public final class Digits {
     public static final class Net extends Module {
         /**
          * No bias: BatchNorm takes the mean off again, so a bias before it changes nothing. Its true gradient is 0;
-         * what arrives is rounding noise, and Adam turns even tiny noise into full-size steps.
+         * what arrives is rounding noise (around 1e-7, bigger than Adam's eps), and Adam turns it into full-size
+         * steps.
          */
         private final Conv2d conv1 = registerModule("conv1", new Conv2d(1, 8, 3, 1, 1, false));
         private final BatchNorm2d bn1 = registerModule("bn1", new BatchNorm2d(8));
@@ -98,7 +99,7 @@ public final class Digits {
         float[] pixels = new float[lines.size() * 64];
         int[] labels = new int[lines.size()];
         for (int row = 0; row < labels.length; row++) {
-            String[] values = lines.get(row).split(",");
+            String[] values = lines.get(row).split(",", -1);  // -1: empty fields at the end count too
             if (values.length != 65) {
                 throw new IllegalArgumentException(file + ", line " + (row + 1) + ": 65 numbers were expected");
             }
@@ -141,8 +142,9 @@ public final class Digits {
         return new Data(data.images().indexSelect(0, rows), labels);
     }
 
-    /** How many images the model reads right, in test mode and without gradients. */
+    /** How many images the model reads right, in test mode and without gradients. The model's mode is put back. */
     public static int right(Net net, Data data) {
+        boolean wasTraining = net.isTraining();
         net.eval();
         int right = 0;
         try (var off = Torch.noGrad()) {
@@ -150,8 +152,9 @@ public final class Digits {
             for (int i = 0; i < guesses.length; i++) {
                 right += guesses[i] == data.labels()[i] ? 1 : 0;
             }
+        } finally {
+            net.train(wasTraining);
         }
-        net.train();
         return right;
     }
 

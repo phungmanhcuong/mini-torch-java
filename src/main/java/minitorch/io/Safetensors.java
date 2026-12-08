@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -92,7 +93,13 @@ public final class Safetensors {
                                                + headerLength);
         }
         int start = (int) (8 + headerLength);
-        Object header = Json.parse(new String(bytes, 8, (int) headerLength, StandardCharsets.UTF_8));
+        Object header;
+        try {  // a strict decoder: bytes that are not UTF-8 text are refused, not quietly replaced
+            header = Json.parse(StandardCharsets.UTF_8.newDecoder()
+                .decode(ByteBuffer.wrap(bytes, 8, (int) headerLength)).toString());
+        } catch (CharacterCodingException e) {
+            throw new IllegalArgumentException(file + ": the header is not UTF-8 text", e);
+        }
         if (!(header instanceof Map<?, ?> entries)) {
             throw new IllegalArgumentException(file + ": the header is not a JSON object");
         }

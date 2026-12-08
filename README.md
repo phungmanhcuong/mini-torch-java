@@ -60,8 +60,9 @@ Both are cut from full programs: `inputs` has shape (4, 2) and holds the pairs (
 Two things Java makes you write that Python does not. A layer is registered under its name
 (`registerModule("hidden", ...)`): PyTorch notices a layer at the moment it is stored in `self.hidden`, and Java
 has no such hook. A layer you forget to register still runs in `forward()`, but `parameters()`, `eval()` and
-`stateDict()` do not know it, so its weights are never trained. And a model is called with `net.forward(x)`,
-because Java has no `net(x)`.
+`stateDict()` do not know it, so its weights are never trained. (A single weight is registered with
+`registerParameter`, numbers that are saved but not trained with `registerBuffer`.) And a model is called with
+`net.forward(x)`, because Java has no `net(x)`.
 
 ## Run it
 
@@ -90,7 +91,7 @@ same 0.7 seconds for the same 225 steps on that machine. The model is tiny, so t
 
 | PyTorch | Here | Notes |
 |---|---|---|
-| `torch.tensor([[1., 2.], [3., 4.]])` | `Torch.tensor(new float[][] {{1, 2}, {3, 4}})` | |
+| `torch.tensor([[1., 2.], [3., 4.]])` | `Torch.tensor(new float[][] {{1, 2}, {3, 4}})` | one axis: `Torch.tensor(1f, 2.5f, 3f)`; any shape: `Torch.tensor(new float[] {0, 1, 1, 0}, 4, 1)`. A decimal number in a `float` list needs an `f` |
 | `torch.zeros(2, 3)`, `ones`, `randn`, `rand` | `Torch.zeros(2, 3)`, ... | |
 | `torch.arange(5)`, `torch.randperm(5)` | `Torch.arange(5)`, `Torch.randperm(5)` | `randperm` gives an `int[]` |
 | `torch.full((2, 3), 5.0)` | `Torch.full(new int[] {2, 3}, 5.0)` | the shape, then the value |
@@ -103,14 +104,16 @@ same 0.7 seconds for the same 225 steps on that machine. The model is tiny, so t
 | `x.sum()`, `x.sum(dim)`, `x.sum(dim, keepdim=True)`, `mean`, `max` | `x.sum()`, `x.sum(dim)`, `x.sum(dim, true)`, ... | `x.max(dim)` gives the values only; the places come from `x.argmax(dim)` |
 | `x.argmax(dim)`, `x.argmax()` | `x.argmax(dim)`, `x.argmax()` | `argmax(dim)` gives an `int[]`: the places for the shape without that axis, listed row after row; `argmax()` gives one `int` |
 | `x.reshape(...)`, `flatten`, `unsqueeze`, `squeeze`, `transpose`, `t`, `permute` | the same | `x.view` is not there: use `reshape`. `x.T` is not there: use `t()` for two axes, `permute` for more |
-| `x[:, 1:3]` | `x.slice(1, 1, 3)` | the axis (counted from 0), the start (included), the end (not included) |
+| `x[:, 1:3]` | `x.slice(1, 1, 3)` | the axis (counted from 0; -1 is the last), the start (included), the end (not included); for two axes, call `slice` twice |
 | `x[index]`, `x.index_select(dim, index)` | `x.indexSelect(dim, index)` | `index` is an `int[]` of numbers from 0 up |
 | `torch.cat(tensors, dim)`, `torch.stack` | `Torch.cat(list, dim)`, `Torch.stack` | |
-| `x.shape`, `x.size(dim)`, `x.dim()`, `x.numel()`, `x.item()` | `x.shape()`, `x.size(dim)`, `x.dim()`, `x.numel()`, `x.item()` | |
+| `x.shape`, `x.size(dim)`, `x.dim()`, `x.numel()`, `x.item()` | `x.shape()`, `x.size(dim)`, `x.dim()`, `x.numel()`, `x.item()` | `x.shape()` is a `Shape`, not a list: one size is `x.size(dim)`, all of them `x.shape().sizes()` |
+| (no twin) | `x.data()` | the tensor's own `float[]`, not a copy and not PyTorch's `x.data`: read it, do not write to it |
 | `x.requires_grad_(True)`, `x.grad`, `x.detach()` | `x.requiresGrad(true)`, `x.grad()`, `x.detach()` | `requiresGrad(true)` changes `x` itself and returns it |
 | `loss.backward()` | `loss.backward()` | |
 | `torch.nn.Module`, `Parameter`, `Sequential` | `Module`, `Parameter`, `Sequential` | |
-| `Linear`, `Embedding`, `LayerNorm`, `Dropout`, `ReLU`, `Tanh`, `Sigmoid`, `Flatten` | the same | |
+| `Linear`, `Embedding`, `LayerNorm`, `Dropout`, `ReLU`, `Tanh`, `Sigmoid`, `Flatten` | the same | as in PyTorch, the `Flatten` layer keeps the batch axis (`x.flatten(1)`), while `x.flatten()` makes one axis of everything |
+| `Conv2d(1, 8, 3, padding=1, bias=False)` | `new Conv2d(1, 8, 3, 1, 1, false)` | in, out, kernel, stride, padding, bias: Java has no named arguments |
 | `Conv2d`, `MaxPool2d`, `BatchNorm2d` | the same | |
 | `CrossEntropyLoss`, `MSELoss` | the same | for `CrossEntropyLoss` the right classes are an `int[]`; `MSELoss` takes two tensors |
 | `torch.nn.functional` | `Functional` | |
@@ -144,7 +147,8 @@ the result and the gradients to `expected/`; the Java tests run the same case an
 | The digit reader, 225 training steps | 1 | the loss of every step, and the test score |
 
 - A number counts as the same when it is within 1 part in 100,000 of PyTorch's, plus 1 part in 1,000,000 of the
-  biggest number of its tensor.
+  biggest number of its tensor: |java - pytorch| <= 0.00001 x |pytorch| + 0.000001 x max|tensor|. Two correct
+  programs differ that little because they round 32-bit numbers in a different order.
 - A second check uses no PyTorch: each operation's gradient is compared with what a small nudge of the input does
   to the result.
 - For this comparison the digit reader starts from PyTorch's weights and sees the same batches in the same order.
@@ -174,8 +178,9 @@ what was measured; by which path the wandering bias reached the loss of 32-bit P
 
 ## What is left out
 
-- Only the CPU, only 32-bit floating-point numbers. Whole numbers (token ids, class numbers) are `int[]`.
-- No operation on tensors changes a tensor in place (`x.add_(1)` has no twin here). Numbers that exist are changed
+- Only the CPU, only 32-bit floating-point numbers, also for `Torch.arange`. There is no tensor of whole numbers:
+  class numbers are an `int[]`, token ids an `int[]` or a tensor holding whole numbers.
+- No operation on tensors changes a tensor's numbers in place (`x.add_(1)` has no twin here). Numbers that exist are changed
   only by training's own machinery: optimizers, gradient clipping, `backward()` and `zeroGrad()` (gradients), the
   weight-filling helpers of `Init`, `loadStateDict`, and BatchNorm's running numbers.
 - Gradients of gradients and hooks: no.

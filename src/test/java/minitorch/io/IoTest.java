@@ -132,6 +132,12 @@ class IoTest {
         assertEquals(1, Safetensors.load(file("{\"__metadata__\":{\"k\":\"v\"}," + a04 + "}", new byte[4])).size());
         assertThrows(IllegalArgumentException.class,
                      () -> Safetensors.save(Map.of("__metadata__", Torch.zeros(1)), folder.resolve("m")));
+        byte[] badText = "{\"w?\":{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":[0,4]}}".getBytes(StandardCharsets.UTF_8);
+        badText[3] = (byte) 0xFF;  // not UTF-8; safetensors 0.7.0 refuses such a header too
+        Path notText = folder.resolve("not-text");
+        Files.write(notText, ByteBuffer.allocate(8 + badText.length + 4).order(ByteOrder.LITTLE_ENDIAN)
+            .putLong(badText.length).put(badText).array());
+        assertThrows(IllegalArgumentException.class, () -> Safetensors.load(notText));
         Path shortFile = folder.resolve("short");
         Files.write(shortFile, new byte[] {1, 2, 3});
         assertThrows(IllegalArgumentException.class, () -> Safetensors.load(shortFile));

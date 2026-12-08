@@ -16,7 +16,8 @@ import minitorch.nn.Parameter;
  *
  * mHat and vHat are m and v divided by (1 - beta^steps): both averages start at 0, so they are too small at first,
  * and this division makes up for it. Dividing the direction by the size is what makes the step about lr: a weight
- * with a steady gradient moves by lr, one whose gradient flips sign moves much less.
+ * with a steady gradient moves by lr, one whose gradient flips sign moves much less. Only a gradient much smaller
+ * than eps gets a smaller step: about lr * gradient / eps.
  *
  * <p>With weight decay, weightDecay * weight is added to the gradient first ({@link AdamW} does this differently).
  * Not supported: amsgrad.
@@ -29,6 +30,11 @@ public class Adam extends Optimizer {
     private final float[][] m;
     private final float[][] v;
     private final int[] steps;
+
+    /** PyTorch's defaults, the learning rate too: 0.001. */
+    public Adam(List<Parameter> parameters) {
+        this(parameters, 1e-3);
+    }
 
     /** PyTorch's defaults: betas 0.9 and 0.999, eps 1e-8, no weight decay. */
     public Adam(List<Parameter> parameters, double lr) {
@@ -76,10 +82,12 @@ public class Adam extends Optimizer {
             for (int i = 0; i < w.length; i++) {
                 double weight = w[i];
                 double slope = g[i];
-                if (decoupled()) {
-                    weight -= lr * weightDecay * weight;
-                } else {
-                    slope += weightDecay * weight;
+                if (weightDecay != 0.0) {  // skipped at 0, so that an infinite weight times 0 does not make a NaN
+                    if (decoupled()) {
+                        weight -= lr * weightDecay * weight;
+                    } else {
+                        slope += weightDecay * weight;
+                    }
                 }
                 m[p][i] = (float) (beta1 * m[p][i] + (1.0 - beta1) * slope);
                 v[p][i] = (float) (beta2 * v[p][i] + (1.0 - beta2) * slope * slope);

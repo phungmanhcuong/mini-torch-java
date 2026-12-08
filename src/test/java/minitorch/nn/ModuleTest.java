@@ -127,6 +127,12 @@ class ModuleTest {
         assertTrue(Float.isNaN(Utils.clipGradNorm(List.of(one, two), 1.0)));
         assertTrue(Float.isNaN(two.grad().data()[0]) && Float.isNaN(two.grad().data()[1]));
         assertEquals(Shape.of(1, 1, 2, 2), Functional.maxPool2d(Torch.zeros(1, 1, 4, 4), 2).shape());
+        assertEquals(Shape.of(1, 2, 2, 2), Functional.conv2d(Torch.zeros(1, 1, 4, 4), Torch.zeros(2, 1, 3, 3)).shape());
+        assertEquals(Shape.of(1, 2, 2, 2),
+                     Functional.conv2d(Torch.zeros(1, 1, 4, 4), Torch.zeros(2, 1, 3, 3), Torch.zeros(2)).shape());
+        assertEquals(Shape.of(2, 1), Functional.linear(Torch.zeros(2, 3), Torch.zeros(1, 3)).shape());
+        assertNull(new Conv2d(1, 2, 3, false).bias());
+        assertEquals(Shape.of(2, 3), Functional.embedding(Torch.tensor(1f, 0f), Torch.zeros(4, 3)).shape());
     }
 
     @Test

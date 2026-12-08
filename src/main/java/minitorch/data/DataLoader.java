@@ -62,6 +62,10 @@ public class DataLoader implements Iterable<Tensor[]> {
                 List<List<Tensor>> columns = new ArrayList<>();
                 for (int i = next; i < end; i++) {
                     Tensor[] example = dataset.get(order == null ? i : order[i]);
+                    if (i > next && example.length != columns.size()) {
+                        throw new IllegalStateException("example " + i + " has " + example.length + " tensors, the "
+                                                        + "one before it " + columns.size());
+                    }
                     for (int t = 0; t < example.length; t++) {
                         if (columns.size() <= t) {
                             columns.add(new ArrayList<>());

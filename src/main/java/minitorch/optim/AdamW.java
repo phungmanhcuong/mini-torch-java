@@ -10,6 +10,11 @@ import minitorch.nn.Parameter;
  * the decay is added to the gradient and so gets divided by the gradient's usual size; here it is not.
  */
 public class AdamW extends Adam {
+    /** PyTorch's defaults, the learning rate too: 0.001. */
+    public AdamW(List<Parameter> parameters) {
+        this(parameters, 1e-3);
+    }
+
     /** PyTorch's defaults: betas 0.9 and 0.999, eps 1e-8, weight decay 0.01. */
     public AdamW(List<Parameter> parameters, double lr) {
         this(parameters, lr, 0.9, 0.999, 1e-8, 0.01);

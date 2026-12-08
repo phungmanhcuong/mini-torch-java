@@ -196,6 +196,22 @@ class AutogradTest {
         assertArrayEquals(new float[] {3f}, x.grad().data());
         Tensor result = x.mul(2);
         assertSame(result, result.requiresGrad(true), "already on: nothing changes, as in PyTorch");
+        Tensor off = leaf(2f);
+        Tensor made = off.mul(3);
+        off.requiresGrad(false);
+        made.backward();
+        assertNull(off.grad(), "PyTorch 2.10: a leaf switched off before backward() keeps no gradient");
+    }
+
+    /** PyTorch 2.10: for a / b at a = b = 1e-25 the gradient of b is -1e25; at 1e20 it is -1e-20. */
+    @Test
+    void theGradientOfDividingDoesNotOverflowEarly() {
+        for (float size : new float[] {1e-25f, 1e20f}) {
+            Tensor b = leaf(size);
+            Torch.tensor(size).div(b).backward();
+            assertEquals(-1.0 / size, b.grad().item(), 1e-5 / size);
+        }
+        assertThrows(ArithmeticException.class, () -> Torch.zeros(0, 65536, 65536).flatten(1));
     }
 
     /** PyTorch 2.10: relu at -1 and x**0 give the gradient 0 even when an infinite gradient arrives. */

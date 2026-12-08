@@ -33,6 +33,9 @@ class ExamplesTest {
             () -> Digits.epoch(net, new Adam(net.parameters(), 0.01), four, new int[] {2, 3}));
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
             () -> new Digits.Data(minitorch.Torch.zeros(4, 1, 8, 8), new int[3]));
+        net.eval();
+        Digits.right(net, four);
+        org.junit.jupiter.api.Assertions.assertFalse(net.isTraining(), "counting leaves the model's mode as it was");
     }
 
     @Test
