@@ -94,10 +94,15 @@ public abstract class Module {
 
     // ----- looking inside
 
-    /** The smaller parts, in the order they were registered. */
+    /** The smaller parts, in the order they were registered. A part under two names is listed under its first. */
     public List<Map.Entry<String, Module>> namedChildren() {
         List<Map.Entry<String, Module>> copies = new ArrayList<>();
-        children.forEach((name, child) -> copies.add(Map.entry(name, child)));  // copies: changing one changes nothing
+        Set<Module> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        children.forEach((name, child) -> {
+            if (seen.add(child)) {
+                copies.add(Map.entry(name, child));  // copies: changing one changes nothing in the module
+            }
+        });
         return copies;
     }
 

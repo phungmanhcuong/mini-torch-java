@@ -50,7 +50,7 @@ class ModuleTest {
                      new ArrayList<>(model.stateDict().keySet()), "the state has every name, shared ones too");
         assertSame(model.stateDict().get("first.weight"), model.stateDict().get("again.weight"));
         assertEquals(3, model.modules().size(), "a part under two names is one part, as in PyTorch");
-        assertEquals(3, model.namedChildren().size());
+        assertEquals(2, model.namedChildren().size(), "PyTorch lists a part under two names once");
     }
 
     @Test
@@ -268,6 +268,12 @@ class ModuleTest {
         assertSame(x, dropout.forward(x));
         assertSame(x, new Dropout(0f).forward(x));
         assertArrayEquals(new float[3], new Dropout(1f).forward(Torch.ones(3)).data());
+        Tensor endless = Torch.tensor(Float.POSITIVE_INFINITY, -2f).requiresGrad(true);
+        Tensor dropped = new Dropout(1.0).forward(endless);  // PyTorch 2.10: [nan, -0.0], gradient [0, 0]
+        assertTrue(Float.isNaN(dropped.data()[0]), "infinity times 0, as in PyTorch");
+        assertEquals(-0f, dropped.data()[1]);
+        dropped.sum().backward();
+        assertArrayEquals(new float[2], endless.grad().data());
         assertThrows(IllegalArgumentException.class, () -> new Dropout(1.5f));
         assertThrows(IllegalArgumentException.class, () -> new Dropout(Double.NaN));
         for (boolean training : new boolean[] {true, false}) {  // PyTorch refuses these in both modes
