@@ -19,9 +19,10 @@ import java.util.Set;
  *
  * <ol>
  *   <li>An operation on tensors makes a new Tensor that keeps its inputs (its "parents") and a small function,
- *       {@link PassBack}. (Not when gradients are off or no input wants one. And squeeze and t hand back the
- *       tensor itself when they have nothing to change; PyTorch makes a new view object there, with the same
- *       numbers and the same gradients.) Given the new tensor's gradient, it returns a gradient for each parent: the chain rule,
+ *       {@link PassBack}. (Not when gradients are off or no input wants one. And squeeze, t and transpose
+ *       hand back the tensor itself when they have nothing to change, so the result is that same tensor, weight
+ *       or not; PyTorch makes a new view object there. The numbers and the gradients that reach the weights are
+ *       the same.) Given the new tensor's gradient, it returns a gradient for each parent: the chain rule,
  *       written out once for each operation.</li>
  *   <li>{@code loss.backward()} visits every tensor that led to the loss, from the loss back to the weights, and adds
  *       up the gradients that reach each one. A weight's gradient ends up in {@code weight.grad()}.</li>
@@ -32,8 +33,8 @@ import java.util.Set;
  * <p>What differs from PyTorch: numbers are always 32-bit floats, and whole numbers (token ids, class numbers) are
  * given as {@code int[]}. No operation of this class changes a tensor's numbers. Only an optimizer and the
  * weight-filling helpers do, by writing into {@link #data()}; a tensor made from a weight by reshape, flatten,
- * unsqueeze, squeeze or detach reads the same array, so it sees such a change. (transpose, t and permute copy
- * when they move anything.)
+ * unsqueeze, squeeze or detach reads the same array, so it sees such a change. (transpose, t and permute copy,
+ * except where they hand back the tensor itself.)
  */
 public class Tensor {
     /** Given a tensor's gradient, one gradient (or null) per parent. It must not change the gradient it is given. */

@@ -61,7 +61,8 @@ Two things Java makes you write that Python does not. A layer is registered unde
 (`registerModule("hidden", ...)`): PyTorch notices a layer at the moment it is stored in `self.hidden`, and Java
 has no such hook. A layer you forget to register still runs in `forward()`, but the model cannot see it:
 `parameters()` leaves it out, so its weights are never trained; `eval()` and `train()` do not reach it, so a
-Dropout or BatchNorm stays in the wrong mode; and `stateDict()` does not save or load it. (A `Parameter` is a tensor that already wants
+Dropout or BatchNorm stays in the wrong mode; and `stateDict()` and `loadStateDict()` leave it out, so it is neither
+saved nor loaded. (A `Parameter` is a tensor that already wants
 a gradient, so an optimizer can train it. Layers make their own; a single weight of your own is registered with
 `registerParameter`, and numbers that are saved but not trained with `registerBuffer`.) And a model is called with
 `net.forward(x)`, because Java has no `net(x)`.
