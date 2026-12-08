@@ -9,7 +9,9 @@ import java.util.regex.Pattern;
 
 /**
  * A small reader for JSON text, enough for the header of a weight file. It gives back plain Java values: a Map for
- * {...} (in the order written), a List for [...], a String, a Double for every number, a Boolean, or null.
+ * {...} (in the order written), a List for [...], a String, a Boolean, null, and for a number: a Long when it is
+ * written as a whole number (12, -3), a Double when it has a point or an exponent (12.0, 1e3) or is too big for a
+ * Long.
  */
 public final class Json {
     /** How deep {...} and [...] may sit inside each other: deeper text is refused, so it cannot use up the stack. */
@@ -170,7 +172,7 @@ public final class Json {
     }
 
     /** A number exactly as JSON writes it: -12, 0.5, 1e-3; not +1, .5, 1. or 01, and not too big for a double. */
-    private Double number() {
+    private Number number() {
         Matcher number = NUMBER.matcher(text).region(at, text.length());
         if (!number.lookingAt()) {
             throw wrong("a value was expected");
@@ -180,6 +182,13 @@ public final class Json {
             throw wrong("a number too big to hold");
         }
         at = number.end();
+        if (number.group(2) == null && number.group(3) == null) {  // no point, no exponent: a whole number
+            try {
+                return Long.valueOf(number.group());
+            } catch (NumberFormatException tooBig) {
+                return value;
+            }
+        }
         return value;
     }
 

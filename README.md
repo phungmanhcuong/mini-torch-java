@@ -60,8 +60,9 @@ Both are cut from full programs: `inputs` has shape (4, 2) and holds the pairs (
 Two things Java makes you write that Python does not. A layer is registered under its name
 (`registerModule("hidden", ...)`): PyTorch notices a layer at the moment it is stored in `self.hidden`, and Java
 has no such hook. A layer you forget to register still runs in `forward()`, but `parameters()`, `eval()` and
-`stateDict()` do not know it, so its weights are never trained. (A single weight is registered with
-`registerParameter`, numbers that are saved but not trained with `registerBuffer`.) And a model is called with
+`stateDict()` do not know it, so its weights are never trained. (A `Parameter` is a tensor that already wants
+a gradient, so an optimizer can train it. Layers make their own; a single weight of your own is registered with
+`registerParameter`, and numbers that are saved but not trained with `registerBuffer`.) And a model is called with
 `net.forward(x)`, because Java has no `net(x)`.
 
 ## Run it
@@ -91,12 +92,12 @@ same 0.7 seconds for the same 225 steps on that machine. The model is tiny, so t
 
 | PyTorch | Here | Notes |
 |---|---|---|
-| `torch.tensor([[1., 2.], [3., 4.]])` | `Torch.tensor(new float[][] {{1, 2}, {3, 4}})` | one axis: `Torch.tensor(1f, 2.5f, 3f)`; any shape: `Torch.tensor(new float[] {0, 1, 1, 0}, 4, 1)`. A decimal number in a `float` list needs an `f` |
+| `torch.tensor([[1., 2.], [3., 4.]])` | `Torch.tensor(new float[][] {{1, 2}, {3, 4}})` | one number: `Torch.scalar(5)`; one axis: `Torch.tensor(1f, 2.5f, 3f)`; any shape: `Torch.tensor(new float[] {0, 1, 1, 0}, 4, 1)`. A decimal number in a `float` list needs an `f` |
 | `torch.zeros(2, 3)`, `ones`, `randn`, `rand` | `Torch.zeros(2, 3)`, ... | |
 | `torch.arange(5)`, `torch.randperm(5)` | `Torch.arange(5)`, `Torch.randperm(5)` | `randperm` gives an `int[]` |
 | `torch.full((2, 3), 5.0)` | `Torch.full(new int[] {2, 3}, 5.0)` | the shape, then the value |
 | `torch.manual_seed(0)` | `Torch.manualSeed(0)` | same seed, same numbers on every run; not PyTorch's numbers |
-| `with torch.no_grad():` | `try (var off = Torch.noGrad()) { ... }` | Java's "try with a resource": gradients come back on at the closing `}`; `off` is not used inside |
+| `with torch.no_grad():` | `try (var off = Torch.noGrad()) { ... }` | for testing a model or changing weights by hand: nothing inside is remembered for gradients. Java's "try with a resource": gradients come back on at the closing `}`; `off` is not used inside |
 | `a + b`, `a - b`, `a * b`, `a / b`, `-a`, `a ** 2` | `a.add(b)`, `a.sub(b)`, `a.mul(b)`, `a.div(b)`, `a.neg()`, `a.pow(2)` | Java has no operators for classes; `b` can be a tensor or a number |
 | `a @ b` | `a.matmul(b)` | |
 | `x.exp()`, `log`, `sqrt`, `abs`, `relu`, `tanh`, `sigmoid` | the same | |
@@ -105,7 +106,7 @@ same 0.7 seconds for the same 225 steps on that machine. The model is tiny, so t
 | `x.argmax(dim)`, `x.argmax()` | `x.argmax(dim)`, `x.argmax()` | `argmax(dim)` gives an `int[]`: the places for the shape without that axis, listed row after row; `argmax()` gives one `int` |
 | `x.reshape(...)`, `flatten`, `unsqueeze`, `squeeze`, `transpose`, `t`, `permute` | the same | `x.view` is not there: use `reshape`. `x.T` is not there: use `t()` for two axes, `permute` for more |
 | `x[:, 1:3]` | `x.slice(1, 1, 3)` | the axis (counted from 0; -1 is the last), the start (included), the end (not included); for two axes, call `slice` twice |
-| `x[index]`, `x.index_select(dim, index)` | `x.indexSelect(dim, index)` | `index` is an `int[]` of numbers from 0 up |
+| `x[rows]`, `x.index_select(dim, index)` | `x.indexSelect(dim, index)` | `index` is an `int[]` of places from 0 up; for `x[rows]` the axis is 0. Picking one entry keeps the axis, with size 1: unlike Python's `x[0]`, so add `.squeeze(0)` to drop it |
 | `torch.cat(tensors, dim)`, `torch.stack` | `Torch.cat(list, dim)`, `Torch.stack` | |
 | `x.shape`, `x.size(dim)`, `x.dim()`, `x.numel()`, `x.item()` | `x.shape()`, `x.size(dim)`, `x.dim()`, `x.numel()`, `x.item()` | `x.shape()` is a `Shape`, not a list: one size is `x.size(dim)`, all of them `x.shape().sizes()` |
 | (no twin) | `x.data()` | the tensor's own `float[]`, not a copy and not PyTorch's `x.data`: read it, do not write to it |
@@ -115,12 +116,12 @@ same 0.7 seconds for the same 225 steps on that machine. The model is tiny, so t
 | `Linear`, `Embedding`, `LayerNorm`, `Dropout`, `ReLU`, `Tanh`, `Sigmoid`, `Flatten` | the same | as in PyTorch, the `Flatten` layer keeps the batch axis (`x.flatten(1)`), while `x.flatten()` makes one axis of everything |
 | `Conv2d(1, 8, 3, padding=1, bias=False)` | `new Conv2d(1, 8, 3, 1, 1, false)` | in, out, kernel, stride, padding, bias: Java has no named arguments |
 | `Conv2d`, `MaxPool2d`, `BatchNorm2d` | the same | |
-| `CrossEntropyLoss`, `MSELoss` | the same | for `CrossEntropyLoss` the right classes are an `int[]`; `MSELoss` takes two tensors |
+| `CrossEntropyLoss`, `MSELoss` | the same | `CrossEntropyLoss` takes raw scores of shape (rows, classes), before any softmax, and the right classes as an `int[]`; `new CrossEntropyLoss(ignoreIndex)` sets the class number that marks rows to leave out (-100 by default); there are no class weights. `MSELoss` takes two tensors of one shape |
 | `torch.nn.functional` | `Functional` | |
 | `model.parameters()`, `named_parameters()`, `state_dict()`, `load_state_dict()`, `train()`, `eval()` | `parameters()`, `namedParameters()`, `stateDict()`, `loadStateDict()`, `train()`, `eval()` | the names in the state are PyTorch's |
 | `torch.nn.utils.clip_grad_norm_` | `Utils.clipGradNorm` | |
-| `torch.optim.SGD`, `Adam`, `AdamW`, `lr_scheduler.StepLR` | `SGD`, `Adam`, `AdamW`, `StepLR` | `SGD(parameters, lr, momentum, weightDecay)`: there is no dampening in between |
-| `TensorDataset`, `DataLoader` | the same | a batch is a `Tensor[]`; class numbers for `CrossEntropyLoss` must be an `int[]`, so `Digits.java` cuts its batches by hand |
+| `torch.optim.SGD`, `Adam`, `AdamW`, `lr_scheduler.StepLR` | `SGD`, `Adam`, `AdamW`, `StepLR` | `SGD(parameters, lr, momentum, weightDecay)`: there is no dampening in between. `Adam(parameters, lr, beta1, beta2, eps, weightDecay)`: the two betas are separate numbers |
+| `TensorDataset`, `DataLoader` | the same | `for (Tensor[] batch : loader)`: `batch[0]` comes from the dataset's first tensor, `batch[1]` from its second. Class numbers for `CrossEntropyLoss` must be an `int[]`, so `Digits.java` cuts its batches by hand |
 | `safetensors.torch.save_file(model.state_dict(), path)` | `Safetensors.save(model.stateDict(), path)` | the safetensors format, not the pickle format of `torch.save`; in Python, read it with `safetensors.torch.load_file` |
 
 ## How it finds gradients
@@ -128,7 +129,8 @@ same 0.7 seconds for the same 225 steps on that machine. The model is tiny, so t
 Training needs, for every weight, its gradient: how much the loss would change if that weight changed a little.
 [`Tensor`](src/main/java/minitorch/Tensor.java) finds them the way PyTorch does:
 
-1. Every operation makes a new tensor that remembers its inputs and a small function. Given the new tensor's
+1. When at least one input wants a gradient (and gradients are not switched off), an operation makes a new tensor
+   that remembers its inputs and a small function. Given the new tensor's
    gradient, that function returns the gradient of each input: the chain rule, written once per operation.
 2. `loss.backward()` walks from the loss back to the weights and adds up the gradients that reach each one.
 

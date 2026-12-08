@@ -23,7 +23,12 @@ public final class Torch {
         return new Tensor(data.clone(), shape);
     }
 
-    /** A tensor with one axis. */
+    /** One number, shape () (PyTorch: {@code torch.tensor(5.0)}). Mind: {@code Torch.tensor(5f)} has shape (1). */
+    public static Tensor scalar(double value) {
+        return Tensor.scalar((float) value);
+    }
+
+    /** A tensor with one axis: {@code Torch.tensor(1f, 2f)} is PyTorch's {@code torch.tensor([1., 2.])}. */
     public static Tensor tensor(float... data) {
         return new Tensor(data.clone(), data.length);
     }

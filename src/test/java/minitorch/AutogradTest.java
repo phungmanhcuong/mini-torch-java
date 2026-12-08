@@ -257,6 +257,8 @@ class AutogradTest {
         assertArrayEquals(new float[] {1f, 1f, 1f}, Torch.ones(3).data());
         assertArrayEquals(new float[] {7f, 7f}, Torch.full(new int[] {2}, 7.0).data());
         assertEquals(Shape.of(2, 3), Torch.full(new int[] {2, 3}, 5).shape(), "the shape first, as in PyTorch");
+        assertEquals(Shape.of(), Torch.scalar(5).shape());
+        assertEquals(Shape.of(1), Torch.tensor(5f).shape());
         assertArrayEquals(new float[] {2.5f, 5f}, Torch.tensor(1f, 2f).mul(2.5).data(), "a plain decimal number");
         assertArrayEquals(new float[] {0f, 1f, 2f, 3f}, Torch.arange(4).data());
         assertEquals(3, Torch.zeros(2, 3).size(-1));

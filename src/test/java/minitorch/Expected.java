@@ -77,7 +77,7 @@ public final class Expected {
         List<Object> values = list(numbers);
         float[] out = new float[values.size()];
         for (int i = 0; i < out.length; i++) {
-            out[i] = ((Double) values.get(i)).floatValue();
+            out[i] = ((Number) values.get(i)).floatValue();
         }
         return out;
     }
@@ -86,7 +86,7 @@ public final class Expected {
         List<Object> values = list(numbers);
         int[] out = new int[values.size()];
         for (int i = 0; i < out.length; i++) {
-            out[i] = ((Double) values.get(i)).intValue();
+            out[i] = ((Number) values.get(i)).intValue();
         }
         return out;
     }
