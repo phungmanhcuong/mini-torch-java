@@ -9,6 +9,9 @@ import jdk.incubator.vector.VectorSpecies;
  * The loops of {@link Rows} with the JDK's vector API: several numbers per instruction, and four running sums side
  * by side so that the processor does not wait for one addition before it starts the next.
  *
+ * <p>Every loop has the form "for i below a limit, i grows by a fixed step": only then does Java treat it as a
+ * counted loop, drop the bounds checks inside and run several steps side by side.
+ *
  * <p>e^x is worked out here, not by {@link Math#exp}, which takes one 64-bit number at a time. The usual recipe:
  * write x as n * ln 2 + r with n a whole number and r small (at most 0.35 either way); then e^x = 2^n * e^r, where
  * e^r comes from a short polynomial and 2^n is written straight into the exponent bits of a float. The result is
@@ -52,7 +55,7 @@ final class VectorRows {
         float top = Float.NEGATIVE_INFINITY;
         if (n >= LANES) {
             FloatVector tops = FloatVector.fromArray(SPECIES, x, at);
-            for (i = LANES; i + LANES <= n; i += LANES) {
+            for (i = LANES; i < n - n % LANES; i += LANES) {
                 tops = tops.max(FloatVector.fromArray(SPECIES, x, at + i));
             }
             float[] lanes = new float[LANES];
@@ -74,7 +77,7 @@ final class VectorRows {
     static double sumExp(float[] x, int at, int n, float shift) {
         FloatVector sums = FloatVector.zero(SPECIES);
         int i = 0;
-        for (; i + LANES <= n; i += LANES) {
+        for (int end = n - n % LANES; i < end; i += LANES) {
             sums = sums.add(exp(FloatVector.fromArray(SPECIES, x, at + i).sub(shift)));
         }
         double sum = total(sums);
@@ -87,7 +90,7 @@ final class VectorRows {
     /** y = e^(x - shift) * scale; every x - shift must be at most 0. */
     static void expScaled(float[] x, int at, int n, float shift, float scale, float[] y, int yAt) {
         int i = 0;
-        for (; i + LANES <= n; i += LANES) {
+        for (int end = n - n % LANES; i < end; i += LANES) {
             exp(FloatVector.fromArray(SPECIES, x, at + i).sub(shift)).mul(scale).intoArray(y, yAt + i);
         }
         for (; i < n; i++) {
@@ -102,7 +105,7 @@ final class VectorRows {
         FloatVector s2 = s0;
         FloatVector s3 = s0;
         int i = 0;
-        for (; i + 4 * LANES <= n; i += 4 * LANES) {
+        for (int end = n - n % (4 * LANES); i < end; i += 4 * LANES) {
             FloatVector a = FloatVector.fromArray(SPECIES, x, at + i).sub(shift);
             FloatVector b = FloatVector.fromArray(SPECIES, x, at + i + LANES).sub(shift);
             FloatVector c = FloatVector.fromArray(SPECIES, x, at + i + 2 * LANES).sub(shift);
@@ -126,7 +129,7 @@ final class VectorRows {
         FloatVector s2 = s0;
         FloatVector s3 = s0;
         int i = 0;
-        for (; i + 4 * LANES <= n; i += 4 * LANES) {
+        for (int end = n - n % (4 * LANES); i < end; i += 4 * LANES) {
             s0 = s0.add(FloatVector.fromArray(SPECIES, x, at + i));
             s1 = s1.add(FloatVector.fromArray(SPECIES, x, at + i + LANES));
             s2 = s2.add(FloatVector.fromArray(SPECIES, x, at + i + 2 * LANES));
@@ -146,7 +149,7 @@ final class VectorRows {
         FloatVector s2 = s0;
         FloatVector s3 = s0;
         int i = 0;
-        for (; i + 4 * LANES <= n; i += 4 * LANES) {
+        for (int end = n - n % (4 * LANES); i < end; i += 4 * LANES) {
             s0 = FloatVector.fromArray(SPECIES, a, aAt + i).fma(FloatVector.fromArray(SPECIES, b, bAt + i), s0);
             s1 = FloatVector.fromArray(SPECIES, a, aAt + i + LANES)
                 .fma(FloatVector.fromArray(SPECIES, b, bAt + i + LANES), s1);
@@ -167,7 +170,7 @@ final class VectorRows {
         FloatVector s0 = FloatVector.zero(SPECIES);
         FloatVector s1 = s0;
         int i = 0;
-        for (; i + 2 * LANES <= n; i += 2 * LANES) {
+        for (int end = n - n % (2 * LANES); i < end; i += 2 * LANES) {
             s0 = FloatVector.fromArray(SPECIES, a, aAt + i).mul(FloatVector.fromArray(SPECIES, b, bAt + i))
                 .fma(FloatVector.fromArray(SPECIES, c, cAt + i), s0);
             s1 = FloatVector.fromArray(SPECIES, a, aAt + i + LANES).mul(FloatVector.fromArray(SPECIES, b, bAt + i + LANES))
@@ -198,7 +201,7 @@ final class VectorRows {
     /** y = (x - shift) * scale. */
     static void shiftScale(float[] x, int at, int n, float shift, float scale, float[] y, int yAt) {
         int i = 0;
-        for (; i + LANES <= n; i += LANES) {
+        for (int end = n - n % LANES; i < end; i += LANES) {
             FloatVector.fromArray(SPECIES, x, at + i).sub(shift).mul(scale).intoArray(y, yAt + i);
         }
         for (; i < n; i++) {
@@ -210,11 +213,11 @@ final class VectorRows {
     static void scaleByWeights(float[] x, int at, int n, float[] w, float[] b, float[] y, int yAt) {
         int i = 0;
         if (b == null) {  // two loops, not one with a choice inside: a choice between two vectors costs a lot
-            for (; i + LANES <= n; i += LANES) {
+            for (int end = n - n % LANES; i < end; i += LANES) {
                 FloatVector.fromArray(SPECIES, x, at + i).mul(FloatVector.fromArray(SPECIES, w, i)).intoArray(y, yAt + i);
             }
         } else {
-            for (; i + LANES <= n; i += LANES) {
+            for (int end = n - n % LANES; i < end; i += LANES) {
                 FloatVector.fromArray(SPECIES, x, at + i)
                     .fma(FloatVector.fromArray(SPECIES, w, i), FloatVector.fromArray(SPECIES, b, i)).intoArray(y, yAt + i);
             }
@@ -228,7 +231,7 @@ final class VectorRows {
     static void normGradient(float[] g, int at, int n, float[] w, float[] normed, float scale, float a, float b,
                              float[] y) {
         int i = 0;
-        for (; i + LANES <= n; i += LANES) {
+        for (int end = n - n % LANES; i < end; i += LANES) {
             FloatVector gw = FloatVector.fromArray(SPECIES, g, at + i).mul(FloatVector.fromArray(SPECIES, w, i));
             gw.sub(a).sub(FloatVector.fromArray(SPECIES, normed, at + i).mul(b)).mul(scale).intoArray(y, at + i);
         }
@@ -241,13 +244,13 @@ final class VectorRows {
     static void addTo(float[] x, int at, int n, float[] sums, float[] other, float[] products) {
         int i = 0;
         if (sums != null) {
-            for (; i + LANES <= n; i += LANES) {
+            for (int end = n - n % LANES; i < end; i += LANES) {
                 FloatVector.fromArray(SPECIES, x, at + i).add(FloatVector.fromArray(SPECIES, sums, i)).intoArray(sums, i);
             }
         }
         int done = i;
         if (products != null) {
-            for (i = 0; i + LANES <= n; i += LANES) {
+            for (i = 0; i < n - n % LANES; i += LANES) {
                 FloatVector.fromArray(SPECIES, x, at + i)
                     .fma(FloatVector.fromArray(SPECIES, other, at + i), FloatVector.fromArray(SPECIES, products, i))
                     .intoArray(products, i);
