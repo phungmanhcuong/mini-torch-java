@@ -2,6 +2,7 @@ package minitorch.optim;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.util.ArrayList;
@@ -137,6 +138,33 @@ class OptimTest {
                      + expected);
             }
         }
+    }
+
+    /** PyTorch 2.10: with lr set by hand to 0.05 before the first step, StepLR(2, 0.5) gives 0.05, then 0.025. */
+    @Test
+    void stepLrKeepsARateSetByHand() {
+        Optimizer optimizer = new SGD(List.of(new Parameter(Tensor.zeros(1))), 0.1);
+        StepLR schedule = new StepLR(optimizer, 2, 0.5);
+        optimizer.setLr(0.05);
+        schedule.step();
+        assertEquals(0.05, optimizer.lr());
+        schedule.step();
+        assertEquals(0.025, optimizer.lr());
+    }
+
+    @Test
+    void settingsThatMakeNoSenseAreRefused() {
+        List<Parameter> p = List.of(new Parameter(Tensor.zeros(1)));
+        assertThrows(IllegalArgumentException.class, () -> new Adam(p, 0.01, 0.9, 0.999, -1.0, 0.0));
+        assertThrows(IllegalArgumentException.class, () -> new Adam(p, 0.01, 0.9, 0.999, 1e-8, -1.0));
+        assertThrows(IllegalArgumentException.class, () -> new Adam(p, 0.01, 1.0, 0.999, 1e-8, 0.0));
+        assertThrows(IllegalArgumentException.class, () -> new AdamW(p, -0.01));
+        assertThrows(IllegalArgumentException.class, () -> new SGD(p, 0.01, -1.0, 0.0));
+        assertThrows(IllegalArgumentException.class, () -> new SGD(p, 0.01, 0.0, -1.0));
+        assertThrows(IllegalArgumentException.class, () -> new SGD(p, 0.01).setLr(-1.0));
+        assertThrows(IllegalArgumentException.class, () -> new SGD(p, 0.01).setLr(Double.NaN));
+        assertThrows(IllegalArgumentException.class, () -> new SGD(List.of(), 0.01));
+        assertThrows(IllegalArgumentException.class, () -> new StepLR(new SGD(p, 0.01), 0, 0.1));
     }
 
     /** Gives a weight this gradient: the loss "sum of weight * gradient" has exactly that gradient. */

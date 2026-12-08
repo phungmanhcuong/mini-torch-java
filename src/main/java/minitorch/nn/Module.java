@@ -81,14 +81,21 @@ public abstract class Module {
         return new ArrayList<>(children.entrySet());
     }
 
-    /** This part and every part inside it, this one first. */
+    /** This part and every part inside it, this one first. A part registered under two names is listed once. */
     public List<Module> modules() {
-        List<Module> found = new ArrayList<>();
-        found.add(this);
-        for (Module child : children.values()) {
-            found.addAll(child.modules());
+        Set<Module> found = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<Module> inOrder = new ArrayList<>();
+        modules(found, inOrder);
+        return inOrder;
+    }
+
+    private void modules(Set<Module> found, List<Module> inOrder) {
+        if (found.add(this)) {
+            inOrder.add(this);
+            for (Module child : children.values()) {
+                child.modules(found, inOrder);
+            }
         }
-        return found;
     }
 
     /** (full name, weight) for every weight. A weight that two parts share is listed once, under its first name. */

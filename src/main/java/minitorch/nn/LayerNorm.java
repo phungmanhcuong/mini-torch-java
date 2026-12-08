@@ -14,13 +14,13 @@ public class LayerNorm extends Module {
     private final float eps;
 
     public LayerNorm(int normalizedShape) {
-        this(normalizedShape, 1e-5f);
+        this(normalizedShape, 1e-5);
     }
 
-    public LayerNorm(int normalizedShape, float eps) {
+    public LayerNorm(int normalizedShape, double eps) {
         weight = registerParameter("weight", new Parameter(Torch.ones(normalizedShape)));
         bias = registerParameter("bias", new Parameter(Torch.zeros(normalizedShape)));
-        this.eps = eps;
+        this.eps = (float) eps;
     }
 
     @Override

@@ -59,6 +59,9 @@ class OpsTest {
         one("pow_3", a -> a.pow(3f));
         one("pow_half", a -> a.pow(0.5f));
         one("pow_minus_1", a -> a.pow(-1f));
+        one("pow_0_at_zero", a -> a.pow(0f));
+        one("pow_1_at_zero", a -> a.pow(1f));
+        one("pow_2_at_zero", a -> a.pow(2f));
         one("exp", Tensor::exp);
         one("log", Tensor::log);
         one("sqrt", Tensor::sqrt);
@@ -71,7 +74,8 @@ class OpsTest {
         one("sigmoid_big", Tensor::sigmoid);
         for (String name : List.of("matmul_2d", "matmul_batch", "matmul_batch_right_2d", "matmul_4d_right_2d",
                                    "matmul_broadcast_left", "matmul_broadcast_batch", "matmul_1d_1d", "matmul_2d_1d",
-                                   "matmul_1d_2d", "matmul_1d_3d", "matmul_3d_1d")) {
+                                   "matmul_1d_2d", "matmul_1d_3d", "matmul_3d_1d", "matmul_no_columns",
+                                   "matmul_no_columns_3d", "matmul_no_columns_batch")) {
             two(name, Tensor::matmul);
         }
         one("matmul_same_twice", a -> a.matmul(a));
@@ -124,6 +128,17 @@ class OpsTest {
         one("log_softmax_last", a -> a.logSoftmax(-1));
         one("log_softmax_mid_3d", a -> a.logSoftmax(1));
         one("log_softmax_big", a -> a.logSoftmax(-1));
+        one("one_number_sum_0", a -> a.sum(0));
+        one("one_number_mean_last_keep", a -> a.mean(-1, true));
+        one("one_number_max_0", a -> a.max(0));
+        one("one_number_softmax", a -> a.softmax(0));
+        one("one_number_log_softmax", a -> a.logSoftmax(-1));
+        one("one_number_squeeze", a -> a.squeeze(0));
+        one("one_number_t", Tensor::t);
+        one("one_axis_t", Tensor::t);
+        one("squeeze_all", Tensor::squeeze);
+        one("sum_1", a -> a.sum(1));
+        one("mean_1", a -> a.mean(1));
         OPERATIONS.put("chain", in -> in.get(0).matmul(in.get(1)).tanh().mul(in.get(2))
             .add(in.get(0).sum(1, true)).exp().mean(0, false));
         PLACES.put("argmax_all", a -> new int[] {a.argmax()});

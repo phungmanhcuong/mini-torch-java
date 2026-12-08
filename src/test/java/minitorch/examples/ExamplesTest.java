@@ -26,6 +26,16 @@ class ExamplesTest {
     }
 
     @Test
+    void anOrderThatDoesNotNameEveryExampleIsRefused() {
+        Digits.Data four = new Digits.Data(minitorch.Torch.zeros(4, 1, 8, 8), new int[4]);
+        Digits.Net net = new Digits.Net();
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+            () -> Digits.epoch(net, new Adam(net.parameters(), 0.01), four, new int[] {2, 3}));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+            () -> new Digits.Data(minitorch.Torch.zeros(4, 1, 8, 8), new int[3]));
+    }
+
+    @Test
     void xorIsLearned() {
         float[] out = Xor.train(0, 500);
         float[] wanted = {0f, 1f, 1f, 0f};

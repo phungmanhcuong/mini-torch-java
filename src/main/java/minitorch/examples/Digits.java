@@ -33,13 +33,16 @@ public final class Digits {
     private Digits() {
     }
 
-    /** Two rounds of "convolution, ReLU, keep the biggest of each 2 x 2 square", then one Linear layer. */
+    /**
+     * Two rounds of "convolution, ReLU, keep the biggest of each 2 x 2 square", the first with a BatchNorm after its
+     * convolution; then one Linear layer.
+     */
     public static final class Net extends Module {
         /**
          * No bias: BatchNorm takes the mean off again, so a bias before it changes nothing. Its true gradient is 0;
          * what arrives is rounding noise, and Adam turns even tiny noise into full-size steps.
          */
-        private final Conv2d conv1 = registerModule("conv1", new Conv2d(1, 8, 3, 3, 1, 1, false));
+        private final Conv2d conv1 = registerModule("conv1", new Conv2d(1, 8, 3, 1, 1, false));
         private final BatchNorm2d bn1 = registerModule("bn1", new BatchNorm2d(8));
         private final MaxPool2d pool = registerModule("pool", new MaxPool2d(2));
         private final Conv2d conv2 = registerModule("conv2", new Conv2d(8, 16, 3, 1, 1));
@@ -111,6 +114,10 @@ public final class Digits {
      * One pass over the training data in batches, in the order given (null: as stored). Returns each step's loss.
      */
     public static float[] epoch(Net net, Optimizer optimizer, Data train, int[] order) {
+        if (order != null && order.length != train.size()) {
+            throw new IllegalArgumentException("the order names " + order.length + " examples, the data has "
+                                               + train.size());
+        }
         net.train();
         float[] losses = new float[(train.size() + BATCH - 1) / BATCH];
         for (int step = 0; step < losses.length; step++) {

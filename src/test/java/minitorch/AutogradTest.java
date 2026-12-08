@@ -123,6 +123,8 @@ class AutogradTest {
         assertThrows(IllegalArgumentException.class, () -> a.matmul(Tensor.scalar(2f)));
         assertThrows(IllegalArgumentException.class, () -> a.reshape(4, 2));
         assertThrows(IllegalArgumentException.class, () -> a.reshape(-1, -1));
+        assertThrows(IllegalArgumentException.class, () -> Torch.zeros(0).reshape(-1, 0),
+                     "PyTorch refuses it too: any size would do for the -1");
         assertThrows(IllegalArgumentException.class, () -> a.permute(0, 0));
         assertThrows(IllegalArgumentException.class, () -> a.permute(0));
         assertThrows(IndexOutOfBoundsException.class, () -> a.slice(1, 2, 4));
@@ -148,6 +150,54 @@ class AutogradTest {
         assertEquals(Shape.of(0, 4), Torch.zeros(0, 3).matmul(Torch.zeros(3, 4)).shape());
     }
 
+    /**
+     * What PyTorch 2.10 does with a NaN ("not a number"): relu keeps it; max() gives it; argmax gives its place.
+     * A NaN that is silently turned into 0 would hide a calculation that went wrong.
+     */
+    @Test
+    void aNanIsNotHidden() {
+        Tensor x = Torch.tensor(-1f, 0f, Float.NaN, 2f);
+        float[] relu = x.relu().data();
+        assertEquals(0f, relu[0]);
+        assertEquals(0f, relu[1]);
+        assertTrue(Float.isNaN(relu[2]));
+        assertEquals(2f, relu[3]);
+        Tensor y = Torch.tensor(1f, Float.NaN, 3f);
+        assertTrue(Float.isNaN(y.max().item()));
+        assertEquals(1, y.argmax());
+        assertTrue(Float.isNaN(y.max(0, false).item()));
+        Tensor rows = Torch.tensor(new float[][] {{1f, Float.NaN, 3f}, {4f, 2f, 1f}});
+        assertArrayEquals(new int[] {1, 0}, rows.argmax(1));
+        assertTrue(Float.isNaN(rows.max(1, false).data()[0]));
+        assertEquals(4f, rows.max(1, false).data()[1]);
+    }
+
+    /** PyTorch 2.10: relu(nan) has the gradient 1; [nan, 1].max() sends its gradient to the NaN: [1, 0]. */
+    @Test
+    void aNanKeepsItsGradient() {
+        Tensor x = leaf(Float.NaN);
+        x.relu().sum().backward();
+        assertArrayEquals(new float[] {1f}, x.grad().data());
+        Tensor y = leaf(Float.NaN, 1f);
+        y.max().backward();
+        assertArrayEquals(new float[] {1f, 0f}, y.grad().data());
+    }
+
+    /** One number has the axes 0 and -1 only, as in PyTorch. */
+    @Test
+    void oneNumberHasOnlyTheAxesZeroAndMinusOne() {
+        Tensor one = Tensor.scalar(5f);
+        assertEquals(0, one.argmax(0)[0]);
+        assertEquals(Shape.of(1), one.unsqueeze(0).shape());
+        assertEquals(Shape.of(1), one.flatten(0).shape());
+        assertThrows(IndexOutOfBoundsException.class, () -> one.flatten(2));
+        assertThrows(IndexOutOfBoundsException.class, () -> one.sum(1));
+        assertThrows(IndexOutOfBoundsException.class, () -> one.squeeze(1));
+        assertThrows(IndexOutOfBoundsException.class, () -> one.softmax(-2));
+        assertThrows(IndexOutOfBoundsException.class, () -> one.slice(0, 0, 1));
+        assertThrows(IllegalStateException.class, () -> Torch.zeros(2, 2, 2).t());
+    }
+
     @Test
     void makingTensors() {
         float[] numbers = {1f, 2f, 3f, 4f};
@@ -157,7 +207,9 @@ class AutogradTest {
         assertEquals(Shape.of(2, 2), Torch.tensor(new float[][] {{1, 2}, {3, 4}}).shape());
         assertThrows(IllegalArgumentException.class, () -> Torch.tensor(new float[][] {{1, 2}, {3}}));
         assertArrayEquals(new float[] {1f, 1f, 1f}, Torch.ones(3).data());
-        assertArrayEquals(new float[] {7f, 7f}, Torch.full(7f, 2).data());
+        assertArrayEquals(new float[] {7f, 7f}, Torch.full(new int[] {2}, 7.0).data());
+        assertEquals(Shape.of(2, 3), Torch.full(new int[] {2, 3}, 5).shape(), "the shape first, as in PyTorch");
+        assertArrayEquals(new float[] {2.5f, 5f}, Torch.tensor(1f, 2f).mul(2.5).data(), "a plain decimal number");
         assertArrayEquals(new float[] {0f, 1f, 2f, 3f}, Torch.arange(4).data());
         assertEquals(3, Torch.zeros(2, 3).size(-1));
         assertEquals(2, Torch.zeros(2, 3).dim());

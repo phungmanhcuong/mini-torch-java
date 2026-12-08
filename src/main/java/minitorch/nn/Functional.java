@@ -128,13 +128,16 @@ public final class Functional {
     }
 
     /** In training: each number becomes 0 with chance p, the others are scaled by 1 / (1 - p). Otherwise: x itself. */
-    public static Tensor dropout(Tensor x, float p, boolean training) {
-        if (!training || p == 0f) {
+    public static Tensor dropout(Tensor x, double p, boolean training) {
+        if (!(p >= 0.0 && p <= 1.0)) {
+            throw new IllegalArgumentException("the dropout chance must be between 0 and 1, got " + p);
+        }
+        if (!training || p == 0.0) {
             return x;
         }
         Tensor mask = Torch.rand(x.shape().sizes());
         float[] keep = mask.data();
-        float scale = p >= 1f ? 0f : 1f / (1f - p);
+        float scale = p >= 1.0 ? 0f : (float) (1.0 / (1.0 - p));
         for (int i = 0; i < keep.length; i++) {
             keep[i] = keep[i] >= p ? scale : 0f;
         }
@@ -230,10 +233,14 @@ public final class Functional {
     /**
      * The biggest number under each window (PyTorch: {@code F.max_pool2d}): a smaller image that keeps the strongest
      * signal of each neighbourhood. The padding counts as "smaller than everything". Going back, the gradient of
-     * each output goes to the one number that was the biggest (the first one on a tie).
+     * each output goes to the one number that was the biggest (the first one on a tie). A NaN under a window counts
+     * as the biggest, as in PyTorch.
      */
     public static Tensor maxPool2d(Tensor x, int kernelSize, int stride, int padding) {
         image(x, "maxPool2d");
+        if (x.size(2) == 0 || x.size(3) == 0) {
+            throw new IllegalArgumentException("maxPool2d needs an image with at least one pixel; got " + x.shape());
+        }
         if (padding * 2 > kernelSize) {
             throw new IllegalArgumentException("the padding can be at most half the kernel size, as in PyTorch");
         }
@@ -261,7 +268,7 @@ public final class Functional {
                                     continue;
                                 }
                                 int here = (p * height + y) * width + col;
-                                if (at < 0 || in[here] > in[at]) {
+                                if (at < 0 || in[here] > in[at] || (Float.isNaN(in[here]) && !Float.isNaN(in[at]))) {
                                     at = here;
                                 }
                             }

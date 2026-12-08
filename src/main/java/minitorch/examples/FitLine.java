@@ -11,7 +11,7 @@ import minitorch.optim.SGD;
 
 /**
  * Example 1: find the line through some points. The smallest training loop there is: two weights (the slope w and
- * the height b of y = w * x + b), a loss, backward(), and a step. The same program in PyTorch is in the README.
+ * the height b of y = w * x + b), a loss, backward(), and a step.
  *
  * <p>Run it: {@code ./run.sh FitLine}
  */

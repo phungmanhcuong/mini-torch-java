@@ -37,7 +37,8 @@ public class DataLoader implements Iterable<Tensor[]> {
 
     /** How many batches one pass gives (PyTorch: {@code len(loader)}). */
     public int size() {
-        return (dataset.size() + batchSize - 1) / batchSize;
+        int count = dataset.size();
+        return count == 0 ? 0 : 1 + (count - 1) / batchSize;  // written so that a huge batch size cannot overflow
     }
 
     @Override
@@ -57,7 +58,7 @@ public class DataLoader implements Iterable<Tensor[]> {
                 if (!hasNext()) {
                     throw new NoSuchElementException();
                 }
-                int end = Math.min(count, next + batchSize);
+                int end = next + Math.min(count - next, batchSize);
                 List<List<Tensor>> columns = new ArrayList<>();
                 for (int i = next; i < end; i++) {
                     Tensor[] example = dataset.get(order == null ? i : order[i]);

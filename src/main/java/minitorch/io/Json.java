@@ -4,14 +4,22 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * A small reader for JSON text, enough for the header of a weight file. It gives back plain Java values: a Map for
  * {...} (in the order written), a List for [...], a String, a Double for every number, a Boolean, or null.
  */
 public final class Json {
+    /** How deep {...} and [...] may sit inside each other: deeper text is refused, so it cannot use up the stack. */
+    private static final int MAX_DEPTH = 64;
+    private static final Pattern NUMBER = Pattern.compile("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?");
+    private static final Pattern HEX4 = Pattern.compile("[0-9a-fA-F]{4}");
+
     private final String text;
     private int at;
+    private int depth;
 
     private Json(String text) {
         this.text = text;
@@ -50,11 +58,13 @@ public final class Json {
             throw wrong("the text ends where a value should be");
         }
         char c = text.charAt(at);
-        if (c == '{') {
-            return object();
-        }
-        if (c == '[') {
-            return array();
+        if (c == '{' || c == '[') {
+            if (++depth > MAX_DEPTH) {
+                throw wrong("more than " + MAX_DEPTH + " levels inside each other");
+            }
+            Object inside = c == '{' ? object() : array();
+            depth--;
+            return inside;
         }
         if (c == '"') {
             return string();
@@ -129,6 +139,9 @@ public final class Json {
             if (c == '"') {
                 return out.toString();
             }
+            if (c < 0x20) {
+                throw wrong("a line break or control character inside a string");
+            }
             if (c != '\\') {
                 out.append(c);
                 continue;
@@ -145,14 +158,10 @@ public final class Json {
                 case 'r' -> out.append('\r');
                 case 't' -> out.append('\t');
                 case 'u' -> {
-                    if (at + 4 > text.length()) {
-                        throw wrong("\\u needs four more characters");
-                    }
-                    try {
-                        out.append((char) Integer.parseInt(text.substring(at, at + 4), 16));
-                    } catch (NumberFormatException e) {
+                    if (at + 4 > text.length() || !HEX4.matcher(text.substring(at, at + 4)).matches()) {
                         throw wrong("\\u needs four hex digits");
                     }
+                    out.append((char) Integer.parseInt(text.substring(at, at + 4), 16));
                     at += 4;
                 }
                 default -> throw wrong("an unknown mark after a backslash: " + mark);
@@ -160,17 +169,18 @@ public final class Json {
         }
     }
 
+    /** A number exactly as JSON writes it: -12, 0.5, 1e-3; not +1, .5, 1. or 01, and not too big for a double. */
     private Double number() {
-        int start = at;
-        while (at < text.length() && "+-0123456789.eE".indexOf(text.charAt(at)) >= 0) {
-            at++;
-        }
-        try {
-            return Double.valueOf(text.substring(start, at));
-        } catch (NumberFormatException e) {
-            at = start;
+        Matcher number = NUMBER.matcher(text).region(at, text.length());
+        if (!number.lookingAt()) {
             throw wrong("a value was expected");
         }
+        double value = Double.parseDouble(number.group());
+        if (Double.isInfinite(value)) {
+            throw wrong("a number too big to hold");
+        }
+        at = number.end();
+        return value;
     }
 
     private boolean word(String word) {

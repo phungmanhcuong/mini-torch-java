@@ -8,14 +8,14 @@ import minitorch.Tensor;
  * on any single number.
  */
 public class Dropout extends Module {
-    private final float p;
+    private final double p;
 
     public Dropout() {
-        this(0.5f);
+        this(0.5);
     }
 
-    public Dropout(float p) {
-        if (!(p >= 0f && p <= 1f)) {
+    public Dropout(double p) {
+        if (!(p >= 0.0 && p <= 1.0)) {
             throw new IllegalArgumentException("the dropout chance must be between 0 and 1, got " + p);
         }
         this.p = p;

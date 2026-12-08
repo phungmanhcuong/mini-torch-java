@@ -40,6 +40,9 @@ public class Adam extends Optimizer {
         if (!(beta1 >= 0 && beta1 < 1 && beta2 >= 0 && beta2 < 1)) {
             throw new IllegalArgumentException("each beta must be from 0 to below 1: " + beta1 + ", " + beta2);
         }
+        if (!(eps >= 0) || !(weightDecay >= 0)) {
+            throw new IllegalArgumentException("eps and weight decay cannot be negative: " + eps + ", " + weightDecay);
+        }
         this.beta1 = beta1;
         this.beta2 = beta2;
         this.eps = eps;

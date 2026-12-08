@@ -22,6 +22,10 @@ public class SGD extends Optimizer {
 
     public SGD(List<Parameter> parameters, double lr, double momentum, double weightDecay) {
         super(parameters, lr);
+        if (!(momentum >= 0) || !(weightDecay >= 0)) {
+            throw new IllegalArgumentException("momentum and weight decay cannot be negative: " + momentum + ", "
+                                               + weightDecay);
+        }
         this.momentum = momentum;
         this.weightDecay = weightDecay;
         this.velocity = new float[this.parameters.size()][];

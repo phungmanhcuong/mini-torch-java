@@ -49,7 +49,7 @@ class ModuleTest {
         assertEquals(List.of("scale", "count", "first.weight", "second.weight", "again.weight"),
                      new ArrayList<>(model.stateDict().keySet()), "the state has every name, shared ones too");
         assertSame(model.stateDict().get("first.weight"), model.stateDict().get("again.weight"));
-        assertEquals(4, model.modules().size());
+        assertEquals(3, model.modules().size(), "a part under two names is one part, as in PyTorch");
         assertEquals(3, model.namedChildren().size());
     }
 
@@ -167,6 +167,9 @@ class ModuleTest {
         assertEquals(Shape.of(8, 4, 5, 5), conv.weight().shape());
         assertNull(new Linear(2, 2, false).bias());
         assertNull(new Conv2d(1, 1, 3, 3, 1, 0, false).bias());
+        assertNull(new Conv2d(1, 1, 3, 1, 0, false).bias());
+        assertArrayEquals(new float[4], new Linear(0, 4).bias().data(), "no inputs: PyTorch starts the bias at 0");
+        assertArrayEquals(new float[4], new Conv2d(0, 4, 3).bias().data());
         Embedding table = new Embedding(1000, 16);
         double sum = 0;
         double squares = 0;
@@ -197,7 +200,11 @@ class ModuleTest {
         assertSame(x, new Dropout(0f).forward(x));
         assertArrayEquals(new float[3], new Dropout(1f).forward(Torch.ones(3)).data());
         assertThrows(IllegalArgumentException.class, () -> new Dropout(1.5f));
-        assertThrows(IllegalArgumentException.class, () -> new Dropout(Float.NaN));
+        assertThrows(IllegalArgumentException.class, () -> new Dropout(Double.NaN));
+        for (boolean training : new boolean[] {true, false}) {  // PyTorch refuses these in both modes
+            assertThrows(IllegalArgumentException.class, () -> Functional.dropout(x, -1.0, training));
+            assertThrows(IllegalArgumentException.class, () -> Functional.dropout(x, 1.5, training));
+        }
     }
 
     @Test
@@ -238,10 +245,21 @@ class ModuleTest {
         assertThrows(IllegalArgumentException.class, () -> new Conv2d(1, 2, 3, 1, -1));
         assertThrows(IllegalArgumentException.class, () -> new MaxPool2d(2, 2, 2).forward(Torch.zeros(1, 1, 4, 4)));
         assertThrows(IllegalArgumentException.class, () -> new MaxPool2d(2).forward(Torch.zeros(4, 4)));
+        assertThrows(IllegalArgumentException.class, () -> new MaxPool2d(2, 1, 1).forward(Torch.zeros(1, 1, 0, 2)),
+                     "an image with no pixels");
         assertThrows(IllegalArgumentException.class, () -> new BatchNorm2d(3).forward(Torch.zeros(2, 4, 2, 2)));
         assertThrows(IllegalArgumentException.class, () -> new BatchNorm2d(3).forward(Torch.zeros(1, 3, 1, 1)),
                      "one number per channel has no spread to train on");
         assertEquals(Shape.of(1, 3, 1, 1), new BatchNorm2d(3).eval().forward(Torch.zeros(1, 3, 1, 1)).shape());
+    }
+
+    /** PyTorch 2.10: MaxPool2d(2) of [[1, nan], [0, 2]] is nan. */
+    @Test
+    void maxPoolLetsANanThrough() {
+        Tensor image = Torch.tensor(new float[] {1f, Float.NaN, 0f, 2f}, 1, 1, 2, 2);
+        assertTrue(Float.isNaN(new MaxPool2d(2).forward(image).item()));
+        Tensor first = Torch.tensor(new float[] {Float.NaN, 1f, 0f, 2f}, 1, 1, 2, 2);
+        assertTrue(Float.isNaN(new MaxPool2d(2).forward(first).item()));
     }
 
     @Test
