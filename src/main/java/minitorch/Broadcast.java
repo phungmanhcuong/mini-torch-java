@@ -61,6 +61,19 @@ final class Broadcast {
         return true;
     }
 
+    /**
+     * For each number of a tensor of shape `to`, the place of the number of shape `from` that broadcasting puts
+     * there. `from` must fit `to`: each of its sizes is 1 or the size of `to`, lined up from the right.
+     */
+    static int[] sources(Shape from, Shape to) {
+        int[] shape = from.sizesForReading();
+        int[] out = to.sizesForReading();
+        if (shape.length > out.length || !Arrays.equals(shape(shape, out), out)) {
+            throw new IllegalArgumentException("the shape " + from + " cannot be repeated to fill " + to);
+        }
+        return walk(out, steps(shape, out), to.count());
+    }
+
     /** The numbers of an array of `shape`, repeated to fill `out`. The array itself when the two shapes are equal. */
     static float[] expand(float[] data, Shape from, Shape to) {
         if (from.equals(to)) {
@@ -155,6 +168,43 @@ final class Broadcast {
             reduced[i] = (float) sums[i];
         }
         return reduced;
+    }
+
+    /** For each number of a permuted tensor, its place in the input: axis i of the result is axis order[i]. */
+    static int[] permuted(Shape of, int[] order) {
+        int[] shape = of.sizesForReading();
+        int[] inSteps = new int[shape.length];
+        for (int i = shape.length - 1, step = 1; i >= 0; i--) {
+            inSteps[i] = step;
+            step *= shape[i];
+        }
+        int[] out = new int[shape.length];
+        int[] steps = new int[shape.length];
+        for (int i = 0; i < shape.length; i++) {
+            out[i] = shape[order[i]];
+            steps[i] = inSteps[order[i]];
+        }
+        return walk(out, steps, of.count());
+    }
+
+    /** The places visited when walking a tensor of shape `out` row after row, moving steps[axis] per step. */
+    private static int[] walk(int[] out, int[] steps, int count) {
+        int[] place = new int[out.length];
+        int[] sources = new int[count];
+        int at = 0;
+        for (int i = 0; i < sources.length; i++) {
+            sources[i] = at;
+            for (int axis = out.length - 1; axis >= 0; axis--) {  // the next place, like an odometer
+                place[axis]++;
+                at += steps[axis];
+                if (place[axis] < out[axis]) {
+                    break;
+                }
+                at -= steps[axis] * place[axis];
+                place[axis] = 0;
+            }
+        }
+        return sources;
     }
 
     /** The numbers with their axes reordered: axis i of the result is axis order[i] of the input. */
