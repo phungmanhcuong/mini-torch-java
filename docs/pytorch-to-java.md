@@ -35,6 +35,7 @@ operators for classes and no named arguments, so `a + b` is `a.add(b)` and optio
 | `torch.einsum("bij,bjk->bik", a, b)`, `torch.bmm(a, b)`, `a.dot(b)` | `Torch.einsum("bij,bjk->bik", a, b)`, `a.bmm(b)`, `a.dot(b)` | |
 | `h = y.register_hook(lambda g: g * 2)`, `y.retain_grad()`, `with torch.enable_grad():` | `RemovableHandle h = y.registerHook(g -> g.mul(2.0))`, `y.retainGrad()`, `try (var on = Torch.enableGrad()) { ... }` | a hook may return null to keep the gradient |
 | `x.add_(1)`, `x.clamp_(0, 1)`, `x.zero_()`, `x.copy_(y)`, `x._version` | the same names: `x.add_(1)`, ..., `x.version()` | |
+| `x[:, 1:3] = v`, `x[:, 0] = 5`, `x[mask] = 0`, `x.index_add_(0, idx, src)` | `x = x.sliceScatter(v, 1, 1, 3, 1)`, `x = x.selectScatter(Torch.scalar(5f), 1, 0)`, `x.maskedFill_(mask, 0)`, `x.indexAdd_(0, idx, src)` | slices here are copies, so an assignment is a function that gives the new tensor |
 | `torch.autograd.grad(loss, [x, w])` | `Autograd.grad(loss, x, w)` | new tensors; nobody's `.grad` changes |
 | `torch.autograd.gradcheck(f, inputs)` | `Autograd.gradcheck(f, inputs...)` | `f` takes a `Tensor[]`; the inputs are FLOAT64 |
 | `torch.nn.Module`, `Parameter`, `Sequential` | `Module`, `Parameter`, `Sequential` | |

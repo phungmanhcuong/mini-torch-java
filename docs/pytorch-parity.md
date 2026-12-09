@@ -83,7 +83,7 @@ when the pull request that changes it merges.
 | `x[..., i]`, `x[None]` | missing | medium | |
 | `x[index_tensor]`, `x[rows, cols]` | partial | high | one axis with `indexSelect`, `gather` |
 | `x[mask]` | have | medium | `x.maskedSelect(mask)` |
-| `x[...] = value` (assignment) | missing | high | |
+| `x[...] = value` (assignment) | have | high | PyTorch's functions: `x.sliceScatter(v, dim, a, b, step)` (`x[:, a:b] = v`), `x.selectScatter(v, dim, i)` (`x[:, i] = v`), `indexCopy`, `indexFill`, `indexAdd` and their in-place `_` forms; `x.maskedFill_(mask, v)` for `x[mask] = v` |
 
 ### Broadcasting
 
@@ -182,7 +182,7 @@ when the pull request that changes it merges.
 
 | PyTorch | Status | Priority | Notes |
 |---|---|---|---|
-| `add_`, `sub_`, `mul_`, `div_`, `clamp_`, `fill_`, `zero_`, `copy_` and the rest | partial | high | those, and `pow_`, `neg_`, `abs_`, `exp_`, `log_`, `sqrt_`, `relu_`, `sigmoid_`, `tanh_`, `maskedFill_`; no indexed assignment (`x[i] = v`) |
+| `add_`, `sub_`, `mul_`, `div_`, `clamp_`, `fill_`, `zero_`, `copy_` and the rest | have | high | those, and `pow_`, `neg_`, `abs_`, `exp_`, `log_`, `sqrt_`, `relu_`, `sigmoid_`, `tanh_`, `maskedFill_`, `indexCopy_`, `indexAdd_`, `indexFill_` |
 | Version counter: a changed tensor that a gradient still needs is refused | have | high | `x.version()`; stricter than PyTorch for results of ordinary operations (see differences) |
 | In-place on a leaf that requires a gradient is refused | have | high | allowed inside `noGrad()` |
 

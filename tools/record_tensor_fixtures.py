@@ -518,6 +518,33 @@ def inplace():
     r.write("tensor/inplace.json")
 
 
+def assign():
+    """Python's x[...] = v, written as PyTorch's functions."""
+    r = Recorder(800)
+    r.both("slice_scatter", lambda a, b: torch.slice_scatter(a, b, 1, 1, 5, 2), [randn(3, 6), randn(3, 2)])
+    r.both("slice_scatter_dim0", lambda a, b: torch.slice_scatter(a, b, 0, -2), [randn(4, 3), randn(2, 3)])
+    r.both("select_scatter", lambda a, b: torch.select_scatter(a, b, 1, -1), [randn(2, 3, 2), randn(2, 2)])
+    r.both("index_copy", lambda a, b: a.index_copy(0, torch.tensor([2, 0]), b), [randn(4, 3), randn(2, 3)])
+    r.both("index_add", lambda a, b: a.index_add(1, torch.tensor([1, 1, 0]), b), [randn(2, 3), randn(2, 3)])
+    r.both("index_fill", lambda a: a.index_fill(1, torch.tensor([0, 2]), -1.5), [randn(2, 4)])
+    r.one("int64_index_fill", lambda a: a.index_fill(0, torch.tensor([1]), 7), [ints(3, 2)])
+
+    def assigned(a, b):
+        y = a.clone()
+        y[:, 1:3] = b
+        return y
+    r.both("python_assignment", assigned, [randn(2, 4), randn(2, 2)])
+
+    def inplace_index(a, b):
+        y = a.clone()
+        y.index_copy_(1, torch.tensor([3, 0]), b)
+        y.index_add_(0, torch.tensor([1, 1]), torch.ones(2, 4, dtype=a.dtype) * 0.5)
+        y.index_fill_(1, torch.tensor([2]), 9.0)
+        return y
+    r.both("index_inplace", inplace_index, [randn(3, 4), randn(3, 2)])
+    r.write("tensor/assign.json")
+
+
 if __name__ == "__main__":
     dtypes()
     math()
@@ -526,3 +553,4 @@ if __name__ == "__main__":
     creation()
     products()
     inplace()
+    assign()

@@ -2490,6 +2490,44 @@ public class Tensor {
         return InPlace.apply(this, "maskedFill_", t -> t.maskedFill(mask, value));
     }
 
+    // ----- placing numbers into a part (Placing): Python's x[a:b] = v
+
+    /** A copy with src in {@code x[start:end:step]} along an axis; src broadcasts (PyTorch: torch.slice_scatter). */
+    public Tensor sliceScatter(Tensor src, int dim, int start, int end, int step) {
+        return Placing.sliceScatter(this, src, dim, start, end, step);
+    }
+
+    /** A copy with src at one place of an axis (PyTorch: {@code torch.select_scatter}, Python's {@code x[i] = v}). */
+    public Tensor selectScatter(Tensor src, int dim, int index) {
+        return Placing.selectScatter(this, src, dim, index);
+    }
+
+    /** A copy with the rows {@code index} (INT64) of an axis replaced by source's (PyTorch: {@code x.index_copy}). */
+    public Tensor indexCopy(int dim, Tensor index, Tensor source) {
+        return Placing.indexCopy(this, dim, index, source, false);
+    }
+
+    /** A copy with source added to the rows {@code index} of an axis; a row named twice gets both. */
+    public Tensor indexAdd(int dim, Tensor index, Tensor source) {
+        return Placing.indexCopy(this, dim, index, source, true);
+    }
+
+    public Tensor indexFill(int dim, Tensor index, double value) {
+        return Placing.indexFill(this, dim, index, value);
+    }
+
+    public Tensor indexCopy_(int dim, Tensor index, Tensor source) {
+        return InPlace.apply(this, "indexCopy_", t -> t.indexCopy(dim, index, source), source);
+    }
+
+    public Tensor indexAdd_(int dim, Tensor index, Tensor source) {
+        return InPlace.apply(this, "indexAdd_", t -> t.indexAdd(dim, index, source), source);
+    }
+
+    public Tensor indexFill_(int dim, Tensor index, double value) {
+        return InPlace.apply(this, "indexFill_", t -> t.indexFill(dim, index, value));
+    }
+
     /** Every number {@code value} (PyTorch: {@code x.fill_(value)}). */
     public Tensor fill_(double value) {
         return InPlace.fill(this, value);

@@ -44,6 +44,7 @@ where it behaves differently on purpose.
 | `expand`, `slice`, `select`, `narrow`, `split`, `diagonal` | views that share the numbers | copies | an in-place change of one does not reach its source; only `reshape`/`view`/`flatten`/`squeeze`/`unsqueeze`/`detach` share |
 | `torch.arange(2, 9, 3)` (whole numbers) | INT64 | `Torch.arange(2, 9, 3)` is FLOAT32; INT64 with `Torch.arange(2, 9, 3, DType.INT64)` | Java passes the numbers as `double`; `Torch.arange(end)` was FLOAT32 already |
 | `y.exp_()` and then `y.mul_(2)` | refused at backward (exp_ keeps its result) | allowed and exact | here an in-place result keeps a copy of its own numbers |
+| `x[:, 1:3] = v` | assignment through a view | `x = x.sliceScatter(v, 1, 1, 3, 1)` (PyTorch's `torch.slice_scatter`), `selectScatter`, `indexCopy_` | Java has no index operator, and slices are copies here |
 | `torch.save` | pickle | safetensors | reading a file must never run code |
 | Random numbers | PyTorch's generator | Java's | the same seed gives the same numbers on every run, but not PyTorch's |
 | A softmax share smaller than about e^-87 | a tiny number, down to e^-103 | 0 | the fast e^x works with normal 32-bit numbers only; the gap is below 0.00000000000000000000000000000000000001 |
