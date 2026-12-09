@@ -3,12 +3,14 @@ package minitorch.nn;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 
 import minitorch.Tensor;
 
@@ -35,6 +37,7 @@ import minitorch.Tensor;
 public abstract class Module {
     private final Map<String, Parameter> parameters = new LinkedHashMap<>();
     private final Map<String, Tensor> buffers = new LinkedHashMap<>();
+    private final Set<String> notSaved = new HashSet<>();
     private final Map<String, Module> children = new LinkedHashMap<>();
     private boolean training = true;
 
@@ -65,11 +68,23 @@ public abstract class Module {
      * BatchNorm layer, for example. Returns the tensor.
      */
     protected final Tensor registerBuffer(String name, Tensor buffer) {
+        return registerBuffer(name, buffer, true);
+    }
+
+    /**
+     * The same; a buffer that is not {@code persistent} belongs to the module (it is listed by {@link #buffers()})
+     * but is left out of {@link #stateDict()}, so it is neither saved nor expected when loading (PyTorch:
+     * {@code register_buffer(name, tensor, persistent=False)}).
+     */
+    protected final Tensor registerBuffer(String name, Tensor buffer, boolean persistent) {
         free(name, buffers, buffer);
         if (buffer.requiresGrad()) {
             throw new IllegalArgumentException("a buffer is not trained; " + name + " wants a gradient");
         }
         buffers.put(checked(name), buffer);
+        if (!persistent) {
+            notSaved.add(name);
+        }
         return buffer;
     }
 
@@ -104,6 +119,32 @@ public abstract class Module {
             }
         });
         return copies;
+    }
+
+    /** The smaller parts without their names (PyTorch: {@code children()}). */
+    public List<Module> children() {
+        List<Module> found = new ArrayList<>();
+        namedChildren().forEach(entry -> found.add(entry.getValue()));
+        return found;
+    }
+
+    /**
+     * (full name, part) for this part and every part inside it (PyTorch: {@code named_modules()}). This part comes
+     * first, under the empty name; a part of the part {@code block} is "block.name". A part reached twice is listed
+     * once, under its first name.
+     */
+    public List<Map.Entry<String, Module>> namedModules() {
+        List<Map.Entry<String, Module>> found = new ArrayList<>();
+        namedModules("", found, Collections.newSetFromMap(new IdentityHashMap<>()));
+        return found;
+    }
+
+    private void namedModules(String name, List<Map.Entry<String, Module>> found, Set<Module> seen) {
+        if (seen.add(this)) {
+            found.add(Map.entry(name, this));
+            String prefix = name.isEmpty() ? "" : name + ".";
+            children.forEach((childName, child) -> child.namedModules(prefix + childName, found, seen));
+        }
     }
 
     /** This part and every part inside it, this one first. A part registered under two names is listed once. */
@@ -156,6 +197,31 @@ public abstract class Module {
     }
 
     /**
+     * (full name, buffer) for every buffer: the numbers that are saved with the model but not trained (PyTorch:
+     * {@code named_buffers()}). A buffer that two parts share is listed once, under its first name.
+     */
+    public List<Map.Entry<String, Tensor>> namedBuffers() {
+        Set<Tensor> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<Map.Entry<String, Tensor>> found = new ArrayList<>();
+        for (Map.Entry<String, Module> part : namedModules()) {
+            String prefix = part.getKey().isEmpty() ? "" : part.getKey() + ".";
+            part.getValue().buffers.forEach((name, buffer) -> {
+                if (seen.add(buffer)) {
+                    found.add(Map.entry(prefix + name, buffer));
+                }
+            });
+        }
+        return found;
+    }
+
+    /** Every buffer once (PyTorch: {@code buffers()}). */
+    public List<Tensor> buffers() {
+        List<Tensor> found = new ArrayList<>();
+        namedBuffers().forEach(entry -> found.add(entry.getValue()));
+        return found;
+    }
+
+    /**
      * {full name: tensor} for every weight and every buffer, in PyTorch's order: a part's own weights, then its own
      * buffers, then the parts inside it. A shared weight appears under each of its names. The tensors are the
      * model's own, not copies.
@@ -168,7 +234,11 @@ public abstract class Module {
 
     private void state(String prefix, Map<String, Tensor> state) {
         parameters.forEach((name, parameter) -> state.put(prefix + name, parameter));
-        buffers.forEach((name, buffer) -> state.put(prefix + name, buffer));
+        buffers.forEach((name, buffer) -> {
+            if (!notSaved.contains(name)) {
+                state.put(prefix + name, buffer);
+            }
+        });
         children.forEach((name, child) -> child.state(prefix + name + ".", state));
     }
 
@@ -235,6 +305,31 @@ public abstract class Module {
 
     public boolean isTraining() {
         return training;
+    }
+
+    /**
+     * Calls {@code action} on every part inside this one, the innermost first, and on this part last; returns this
+     * part (PyTorch: {@code apply(fn)}). The usual use is to give every layer of one kind its starting weights:
+     * {@code model.apply(m -> { if (m instanceof Linear linear) Init.zeros(linear.bias()); })}.
+     */
+    public Module apply(Consumer<Module> action) {
+        for (Module child : children()) {
+            child.apply(action);
+        }
+        action.accept(this);
+        return this;
+    }
+
+    /**
+     * Switches the training of every weight of this part on or off, and returns this part (PyTorch:
+     * {@code requires_grad_(wanted)}). A weight that is switched off collects no gradient, so an optimizer leaves
+     * it as it is: the way to freeze a part of a model.
+     */
+    public Module requiresGrad(boolean wanted) {
+        for (Parameter parameter : parameters()) {
+            parameter.requiresGrad(wanted);
+        }
+        return this;
     }
 
     /** Forgets the gradient of every weight. */
