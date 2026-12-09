@@ -165,12 +165,12 @@ when the pull request that changes it merges.
 | `backward(gradient=...)` | have | high | |
 | Gradients add up over calls; `zero_grad` | have | high | |
 | `torch.no_grad()` | have | high | per thread |
-| `torch.enable_grad()`, `set_grad_enabled`, `is_grad_enabled` | missing | high | |
+| `torch.enable_grad()`, `set_grad_enabled`, `is_grad_enabled` | have | high | `Torch.enableGrad()`, `setGradEnabled(on)` (a `GradMode` to close), `isGradEnabled()`; per thread |
 | `detach()` | have | high | |
 | `retain_graph` | partial | medium | the graph is always kept; a second `backward()` is allowed |
 | `torch.autograd.grad` | partial | high | `Autograd.grad(output, inputs...)`, with `grad_outputs` and `allow_unused`; no `create_graph`; one output |
-| `tensor.register_hook` | missing | high | |
-| `retain_grad()`, `is_leaf`, `grad_fn` | missing | high | |
+| `tensor.register_hook` | have | high | `x.registerHook(g -> ...)`, a `RemovableHandle`; runs in `Autograd.grad` too |
+| `retain_grad()`, `is_leaf`, `grad_fn` | partial | high | `retainGrad()`, `retainsGrad()`, `isLeaf()`; no `grad_fn` object |
 | `torch.autograd.gradcheck` | have | high | `Autograd.gradcheck(f, inputs...)`: full Jacobian against central differences in FLOAT64, PyTorch's defaults |
 | `create_graph` (gradients of gradients) | missing | low | a pass-back function works on arrays, not on tensors |
 | `torch.autograd.Function` (your own operation) | have | medium | `Tensor.result(data, shape, parents, passBack)`; for any kind `Tensor.result(values, dtype, shape, parents, wideBack)` |

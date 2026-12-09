@@ -343,4 +343,22 @@ public final class Torch {
     public static Tensor einsum(String equation, Tensor... inputs) {
         return Products.einsum(equation, inputs);
     }
+
+    /** Gradients switched on in this thread until closed, also inside noGrad() (PyTorch: torch.enable_grad()). */
+    public static GradMode enableGrad() {
+        return new GradMode(true);
+    }
+
+    /**
+     * Gradients on or off in this thread (PyTorch: {@code torch.set_grad_enabled(mode)}): it stays so until the
+     * returned GradMode is closed, which puts back what was there.
+     */
+    public static GradMode setGradEnabled(boolean on) {
+        return new GradMode(on);
+    }
+
+    /** Whether operations in this thread record what backward() needs (PyTorch: torch.is_grad_enabled()). */
+    public static boolean isGradEnabled() {
+        return GradMode.isEnabled();
+    }
 }
