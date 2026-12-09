@@ -2085,6 +2085,174 @@ public class Tensor {
         return ShapeOps.diag(this, diagonal);
     }
 
+    // ----- reductions over several axes, running sums, sorting (Reductions)
+
+    /** The sums over several axes; no axis named means all of them (PyTorch: {@code x.sum(dims, keepdim)}). */
+    public Tensor sum(int[] dims, boolean keepDim) {
+        return Reductions.sum(this, dims, keepDim);
+    }
+
+    public Tensor mean(int[] dims, boolean keepDim) {
+        return Reductions.mean(this, dims, keepDim);
+    }
+
+    /** The spread of all the numbers, with Bessel's correction (n - 1), as PyTorch's default. */
+    public Tensor var() {
+        return Reductions.var(this, new int[0], 1.0, false);
+    }
+
+    public Tensor var(int dim) {
+        return Reductions.var(this, new int[] {dim}, 1.0, false);
+    }
+
+    /** The sum of (x - mean)^2 over the axes, divided by (n - correction) (PyTorch: {@code x.var(dims, correction=)}). */
+    public Tensor var(int[] dims, double correction, boolean keepDim) {
+        return Reductions.var(this, dims, correction, keepDim);
+    }
+
+    public Tensor std() {
+        return Reductions.std(this, new int[0], 1.0, false);
+    }
+
+    public Tensor std(int dim) {
+        return Reductions.std(this, new int[] {dim}, 1.0, false);
+    }
+
+    public Tensor std(int[] dims, double correction, boolean keepDim) {
+        return Reductions.std(this, dims, correction, keepDim);
+    }
+
+    public Tensor prod() {
+        return Reductions.prod(this, new int[0], false);
+    }
+
+    public Tensor prod(int dim, boolean keepDim) {
+        return Reductions.prod(this, new int[] {dim}, keepDim);
+    }
+
+    public Tensor logsumexp(int dim, boolean keepDim) {
+        return Reductions.logsumexp(this, new int[] {dim}, keepDim);
+    }
+
+    public Tensor logsumexp(int[] dims, boolean keepDim) {
+        return Reductions.logsumexp(this, dims, keepDim);
+    }
+
+    /** The 2-norm of all the numbers (PyTorch: {@code torch.linalg.vector_norm(x)}, {@code x.norm()}). */
+    public Tensor norm() {
+        return Reductions.norm(this, 2.0, new int[0], false);
+    }
+
+    public Tensor norm(double p) {
+        return Reductions.norm(this, p, new int[0], false);
+    }
+
+    /** The p-norm over the axes; p may be infinite or 0 (PyTorch: {@code torch.linalg.vector_norm}). */
+    public Tensor norm(double p, int[] dims, boolean keepDim) {
+        return Reductions.norm(this, p, dims, keepDim);
+    }
+
+    /** Whether every number is not 0: a BOOL tensor of one number. */
+    public Tensor all() {
+        return Reductions.all(this, new int[0], false, true);
+    }
+
+    public Tensor all(int dim, boolean keepDim) {
+        return Reductions.all(this, new int[] {dim}, keepDim, true);
+    }
+
+    public Tensor any() {
+        return Reductions.all(this, new int[0], false, false);
+    }
+
+    public Tensor any(int dim, boolean keepDim) {
+        return Reductions.all(this, new int[] {dim}, keepDim, false);
+    }
+
+    public Tensor countNonzero(int... dims) {
+        return Reductions.countNonzero(this, dims);
+    }
+
+    /** The biggest number over the axes; ties share the gradient (PyTorch: {@code x.amax(dims, keepdim)}). */
+    public Tensor amax(int[] dims, boolean keepDim) {
+        return Reductions.amax(this, dims, keepDim, true);
+    }
+
+    public Tensor amin(int[] dims, boolean keepDim) {
+        return Reductions.amax(this, dims, keepDim, false);
+    }
+
+    /** The smallest of all the numbers; a NaN wins; ties share the gradient. */
+    public Tensor min() {
+        return Reductions.amax(this, new int[0], false, false);
+    }
+
+    /** The smallest numbers along an axis, values only, as {@link #max(int)}; the places: {@link #minWithIndices}. */
+    public Tensor min(int dim) {
+        return min(dim, false);
+    }
+
+    public Tensor min(int dim, boolean keepDim) {
+        return Reductions.best(this, dim, keepDim, false).values();
+    }
+
+    /** The biggest number along an axis and its place (PyTorch: {@code values, indices = x.max(dim, keepdim)}). */
+    public ValuesIndices maxWithIndices(int dim, boolean keepDim) {
+        return Reductions.best(this, dim, keepDim, true);
+    }
+
+    public ValuesIndices minWithIndices(int dim, boolean keepDim) {
+        return Reductions.best(this, dim, keepDim, false);
+    }
+
+    /** The places of the biggest numbers along an axis, as an INT64 tensor (PyTorch: {@code x.argmax(dim, keepdim)}). */
+    public Tensor argmax(int dim, boolean keepDim) {
+        return Reductions.argBest(this, new int[] {dim}, keepDim, true);
+    }
+
+    /** The place of the smallest of all the numbers, counting row after row from 0; the first one on a tie. */
+    public int argmin() {
+        return (int) Reductions.argBest(this, new int[0], false, false).itemDouble();
+    }
+
+    public int[] argmin(int dim) {
+        return argmin(dim, false).toIntArray();
+    }
+
+    public Tensor argmin(int dim, boolean keepDim) {
+        return Reductions.argBest(this, new int[] {dim}, keepDim, false);
+    }
+
+    public Tensor cumsum(int dim) {
+        return Reductions.cumsum(this, dim);
+    }
+
+    public Tensor cumprod(int dim) {
+        return Reductions.cumprod(this, dim);
+    }
+
+    /** Each row along an axis in order, and where each number came from; a NaN counts as the biggest. */
+    public ValuesIndices sort(int dim, boolean descending) {
+        return Reductions.sort(this, dim, descending);
+    }
+
+    public ValuesIndices sort() {
+        return Reductions.sort(this, -1, false);
+    }
+
+    public Tensor argsort(int dim, boolean descending) {
+        return Reductions.sort(this, dim, descending).indices();
+    }
+
+    /** The k biggest (or smallest) numbers along an axis, biggest first (smallest first), and their places. */
+    public ValuesIndices topk(int k, int dim, boolean largest) {
+        return Reductions.topk(this, k, dim, largest);
+    }
+
+    public ValuesIndices topk(int k) {
+        return Reductions.topk(this, k, -1, true);
+    }
+
     // ----- helpers
 
     /** The loops along an axis. One number (shape ()) counts as an axis of size 1 named 0 or -1, as in PyTorch. */

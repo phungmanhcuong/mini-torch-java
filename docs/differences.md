@@ -31,7 +31,7 @@ where it behaves differently on purpose.
 | An optimizer given the same weight twice | a warning | refused | the weight would be moved twice per step |
 | `Conv2d` or `BatchNorm2d` with 0 channels | fails when used | refused when made | the mistake shows up where it was made |
 | `x.squeeze()` and `x.t()` with nothing to change | a new view object | the same tensor | numbers and gradients are the same |
-| `x.max(dim)` | values and places | values; places from `x.argmax(dim)` | Java has no tuples |
+| `x.max(dim)`, `x.min(dim)` | values and places | values; both from `x.maxWithIndices(dim, keepDim)` (a `ValuesIndices`) | Java has no tuples, and `max(dim)` already gave the values |
 | Class numbers and token ids | a tensor of whole numbers | an `int[]` in the layers | `x.toIntArray()` turns an INT64 tensor into one |
 | An INT64 tensor | exact up to 2^63, wraps around beyond | exact up to 2^53, no wrap-around | every kind but FLOAT32 is kept as 64-bit floats; one set of plain loops serves them all |
 | `x.float()`, `x.double()`, `x.long()` | methods | `x.to(DType.FLOAT32)`, ... | `float`, `double` and `long` are Java keywords |

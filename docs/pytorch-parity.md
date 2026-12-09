@@ -125,24 +125,24 @@ when the pull request that changes it merges.
 | PyTorch | Status | Priority | Notes |
 |---|---|---|---|
 | `sum()`, `sum(dim, keepdim)` | have | high | one axis per call |
-| `sum(dims)` over several axes | missing | high | |
+| `sum(dims)` over several axes | have | high | `sum(int[] dims, keepDim)`, `mean(int[] dims, keepDim)` |
 | `mean()`, `mean(dim, keepdim)` | have | high | one axis per call |
-| `var`, `std` with `correction` | missing | high | |
-| `max()`, `max(dim)` | partial | high | values only |
-| `max(dim)` with the places, `min()`, `min(dim)` | missing | high | |
-| `amax`, `amin` | missing | medium | |
-| `argmax` | partial | high | gives `int` or `int[]`; no keepdim |
-| `argmin` | missing | high | |
-| `prod` | missing | high | |
-| `cumsum` | missing | high | |
-| `cumprod`, `cummax`, `cummin` | missing | medium | |
-| `logsumexp` | missing | high | |
-| `norm`, `linalg.vector_norm` | missing | high | |
-| `all`, `any` | missing | high | |
-| `topk` | missing | high | |
-| `sort`, `argsort` | missing | high | |
+| `var`, `std` with `correction` | have | high | `var()`, `var(dim)`, `var(int[] dims, correction, keepDim)`; the same for `std` |
+| `max()`, `max(dim)` | have | high | `max(dim)` gives the values; `maxWithIndices(dim, keepDim)` both (a `ValuesIndices`) |
+| `max(dim)` with the places, `min()`, `min(dim)` | have | high | `min()`, `min(dim)`, `minWithIndices(dim, keepDim)` |
+| `amax`, `amin` | have | medium | ties share the gradient, as in PyTorch |
+| `argmax` | have | high | `int`, `int[]`, or `argmax(dim, keepDim)` as an INT64 tensor |
+| `argmin` | have | high | as `argmax` |
+| `prod` | have | high | exact gradient next to zeros |
+| `cumsum` | have | high | |
+| `cumprod`, `cummax`, `cummin` | partial | medium | `cumprod`; no `cummax`, `cummin` |
+| `logsumexp` | have | high | one or several axes |
+| `norm`, `linalg.vector_norm` | have | high | `norm(p, dims, keepDim)`: any p, infinity, 0; no matrix norms |
+| `all`, `any` | have | high | |
+| `topk` | have | high | always sorted |
+| `sort`, `argsort` | have | high | stable; a NaN counts as the biggest |
 | `median`, `quantile`, `mode`, `kthvalue` | missing | low | |
-| `count_nonzero`, `unique`, `bincount`, `histc` | missing | low | |
+| `count_nonzero`, `unique`, `bincount`, `histc` | partial | low | `countNonzero` |
 
 ### Matrix products
 
