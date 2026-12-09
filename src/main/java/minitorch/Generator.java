@@ -1,6 +1,7 @@
 package minitorch;
 
 import java.util.Arrays;
+import java.util.Random;
 
 /**
  * A stream of random numbers of its own, started from a seed (PyTorch: {@code torch.Generator}). It is PyTorch's
@@ -12,11 +13,18 @@ import java.util.Arrays;
  * int[] order = g.randperm(10);               // torch.randperm(10, generator=g)
  * </pre>
  *
- * The data loader, the samplers and {@code Datasets.randomSplit} take one. Those without one use
- * {@link #global()}, the generator that {@link Torch#manualSeed} restarts. (The random tensors of {@link Torch},
- * {@code randn} and {@code rand}, still come from Java's own generator and are not PyTorch's numbers.)
+ * The data loader, the samplers and {@code Datasets.randomSplit} take one, and so do {@code Torch.randint},
+ * {@code randperm} and {@code multinomial}, which give PyTorch's numbers from it. Those without one use
+ * {@link #global()}, the generator that {@link Torch#manualSeed} restarts.
+ *
+ * <p>What differs from PyTorch: {@code Torch.rand}, {@code randn}, {@code normal} and {@code bernoulli} with a
+ * generator draw from a Java generator kept inside it and restarted by {@link #manualSeed}, so a seed gives the same
+ * numbers on every run, but not PyTorch's numbers.
  */
 public final class Generator {
+    /** PyTorch's seed of a new generator: {@code torch.Generator().initial_seed()}. */
+    public static final long DEFAULT_SEED = 67280421310721L;
+
     private static final int N = 624;
     private static final int M = 397;
     private static final Generator GLOBAL = new Generator(0);
@@ -24,10 +32,11 @@ public final class Generator {
     private final int[] state = new int[N];
     private int next;
     private long seed;
+    private Random javaRandom;
 
-    /** PyTorch's own starting seed for a new generator, 67280421310721. */
+    /** A generator started from {@link #DEFAULT_SEED}, as PyTorch's {@code torch.Generator()}. */
     public Generator() {
-        this(67280421310721L);
+        this(DEFAULT_SEED);
     }
 
     public Generator(long seed) {
@@ -47,12 +56,18 @@ public final class Generator {
             state[i] = 1812433253 * (state[i - 1] ^ (state[i - 1] >>> 30)) + i;
         }
         next = N;
+        javaRandom = new Random(seed);
         return this;
     }
 
     /** The seed the stream was last started from (PyTorch: {@code initial_seed()}). */
     public synchronized long initialSeed() {
         return seed;
+    }
+
+    /** The Java generator for the random tensors PyTorch fills in other ways ({@code rand}, {@code randn}). */
+    synchronized Random javaRandom() {
+        return javaRandom;
     }
 
     /** The next 32 random bits. */
@@ -93,6 +108,9 @@ public final class Generator {
 
     /** 0, 1, ..., n - 1 in a random order (PyTorch: {@code torch.randperm(n, generator=g)}). */
     public synchronized int[] randperm(int n) {
+        if (n < 0) {
+            throw new IllegalArgumentException("randperm needs n of 0 or more; it is " + n);
+        }
         int[] order = new int[n];
         for (int i = 0; i < n; i++) {
             order[i] = i;
@@ -114,6 +132,24 @@ public final class Generator {
         int[] numbers = new int[count];
         for (int i = 0; i < count; i++) {
             numbers[i] = (int) ((random() & 0xFFFFFFFFL) % high);
+        }
+        return numbers;
+    }
+
+    /**
+     * {@code count} whole numbers from low (included) to high (not included), as PyTorch's
+     * {@code torch.randint(low, high, (count,), generator=g)}: 32 random bits a number when high - low is below 2^32,
+     * else 64.
+     */
+    public synchronized long[] randint(long low, long high, int count) {
+        if (high <= low) {
+            throw new IllegalArgumentException("randint needs low < high: " + low + ", " + high);
+        }
+        long span = high - low;
+        long[] numbers = new long[count];
+        for (int i = 0; i < count; i++) {
+            long bits = span > 0 && span < 1L << 32 ? random() & 0xFFFFFFFFL : random64();
+            numbers[i] = low + Long.remainderUnsigned(bits, span);
         }
         return numbers;
     }
