@@ -29,10 +29,10 @@ when the pull request that changes it merges.
 | `torch.zeros_like`, `ones_like`, `full_like`, `rand_like`, `randn_like` | have | high | `Torch.zerosLike(x)`, ...; the kind of x stays |
 | `torch.empty` | missing | low | Java arrays start at 0, so it would be `zeros` |
 | `torch.rand`, `randn` | have | high | also FLOAT64 and from a `Generator`; Java's generator: same seed, same numbers, but not PyTorch's numbers |
-| `torch.randint` | have | high | INT64 |
-| `torch.randperm` | partial | medium | gives an `int[]`; Java's generator; also from a `Generator` |
-| `torch.Generator`, `manual_seed` | have | high | `new Generator().manualSeed(42)`, PyTorch's default seed; not PyTorch's stream of numbers |
-| `torch.normal`, `bernoulli`, `multinomial` | have | medium | `normal(mean, std, shape)` with numbers |
+| `torch.randint` | have | high | INT64; from a `Generator`, PyTorch's numbers for its seed |
+| `torch.randperm` | partial | medium | gives an `int[]`; Java's generator; from a `Generator`, PyTorch's order for its seed |
+| `torch.Generator`, `manual_seed` | have | high | `new Generator().manualSeed(42)`, PyTorch's default seed and mt19937 stream (see torch.optim's section); `rand`, `randn`, `normal`, `bernoulli` from it are Java's numbers |
+| `torch.normal`, `bernoulli`, `multinomial` | have | medium | `normal(mean, std, shape)` with numbers; `multinomial` from a `Generator`: PyTorch's picks for its seed |
 | `torch.from_numpy`, `as_tensor`, `clone` | partial | medium | `x.clone()`, with gradient |
 
 ### Number types (dtypes)
@@ -384,14 +384,14 @@ weight by weight, and a stopped and resumed schedule against an unbroken one.
 | PyTorch | At 0.3.1 | Now | Priority |
 |---|---|---|---|
 | `Dataset`, `TensorDataset` | yes | yes | 1 |
-| `DataLoader`: `batch_size`, `shuffle` | yes (Java's random order, not PyTorch's) | yes | 1 |
-| `DataLoader`: `drop_last` | no | no | 1 |
-| `DataLoader`: `collate_fn` | no (always stacks) | no | 2 |
-| `DataLoader`: `sampler`, `batch_sampler`, `generator` | no | no | 2 |
-| `DataLoader`: the same order as PyTorch for the same seed | no | no | 2 |
-| `Subset`, `ConcatDataset`, `random_split` | no | no | 1 |
-| `SequentialSampler`, `RandomSampler`, `BatchSampler` | no | no | 2 |
-| `SubsetRandomSampler`, `WeightedRandomSampler` | no | no | 2 |
+| `DataLoader`: `batch_size`, `shuffle` | yes (Java's random order, not PyTorch's) | yes, PyTorch's order | 1 |
+| `DataLoader`: `drop_last` | no | yes | 1 |
+| `DataLoader`: `collate_fn` | no (always stacks) | yes (`Tensor[]` in and out; default stacks) | 2 |
+| `DataLoader`: `sampler`, `batch_sampler`, `generator` | no | yes (`DataLoader.builder`) | 2 |
+| `DataLoader`: the same order as PyTorch for the same seed | no | yes: every epoch, and the generator ends where PyTorch's does (`tools/record_data_parity.py`); a sampler draws a whole pass at its start, PyTorch draws as it goes | 2 |
+| `Subset`, `ConcatDataset`, `random_split` (sizes or shares) | no | yes, PyTorch's parts for a seed | 1 |
+| `SequentialSampler`, `RandomSampler` (`replacement`, `num_samples`), `BatchSampler` | no | yes, PyTorch's orders | 2 |
+| `SubsetRandomSampler`, `WeightedRandomSampler` | no | yes, PyTorch's picks | 2 |
 | `IterableDataset`, `num_workers`, `pin_memory`, `DistributedSampler` | no | no | 3 |
 
 ### Saving and loading
@@ -408,8 +408,8 @@ weight by weight, and a stopped and resumed schedule against an unbroken one.
 
 | PyTorch | At 0.3.1 | Now | Priority |
 |---|---|---|---|
-| `torch.manual_seed`: the same numbers on every run | yes (Java's generator) | yes | 1 |
-| `torch.Generator` (its own stream of random numbers, PyTorch's numbers for a seed) | no | no | 2 |
+| `torch.manual_seed`: the same numbers on every run | yes (Java's generator) | yes; the data side gets PyTorch's numbers, `randn`/`rand` still Java's | 1 |
+| `torch.Generator` (its own stream of random numbers, PyTorch's numbers for a seed) | no | yes: mt19937, `randperm`, `randint`, int64 `random_`, `multinomial` as PyTorch's CPU code; no `randn`/`rand` from it yet | 2 |
 | `clip_grad_norm_` before `optimizer.step()` | yes | yes | 1 |
 | `clip_grad_value_` | no | no | 2 |
 | A full training loop as an example (loader, schedule, clipping, checkpoint; no mixed precision) | partly: `Digits.java` cuts batches by hand | partly | 1 |

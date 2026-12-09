@@ -153,9 +153,13 @@ public final class Torch {
         return order;
     }
 
-    /** Restart the random numbers: the same seed gives the same numbers again. */
+    /**
+     * Restart the random numbers: the same seed gives the same numbers again. It also restarts {@link Generator#global()},
+     * which the data loader, the samplers and {@code randomSplit} use, so their orders are PyTorch's for this seed.
+     */
     public static synchronized void manualSeed(long seed) {
         generator = new Random(seed);
+        Generator.global().manualSeed(seed);
     }
 
     /** a where the condition is true, b where it is false, all three broadcast together. */
@@ -289,11 +293,11 @@ public final class Torch {
 
     /** {@link #rand(int...)} from a generator of one's own (PyTorch: {@code torch.rand(shape, generator=g)}). */
     public static Tensor rand(Generator g, int... shape) {
-        return Creation.rand(g.random(), Shape.of(shape), DType.FLOAT32);
+        return Creation.rand(g.javaRandom(), Shape.of(shape), DType.FLOAT32);
     }
 
     public static Tensor randn(Generator g, int... shape) {
-        return Creation.randn(g.random(), Shape.of(shape), DType.FLOAT32);
+        return Creation.randn(g.javaRandom(), Shape.of(shape), DType.FLOAT32);
     }
 
     /** Whole numbers evenly from low (included) to high (not included), as INT64 (PyTorch: {@code torch.randint}). */
@@ -301,12 +305,14 @@ public final class Torch {
         return Creation.randint(shared(), low, high, Shape.of(shape));
     }
 
+    /** PyTorch's numbers for g's seed ({@code torch.randint(low, high, shape, generator=g)}). */
     public static Tensor randint(Generator g, long low, long high, int... shape) {
-        return Creation.randint(g.random(), low, high, Shape.of(shape));
+        return Creation.randint(g, low, high, Shape.of(shape));
     }
 
+    /** PyTorch's order for g's seed ({@code torch.randperm(n, generator=g)}). */
     public static int[] randperm(Generator g, int n) {
-        return Creation.randperm(g.random(), n);
+        return g.randperm(n);
     }
 
     /** From the bell curve with this mean and spread (PyTorch: {@code torch.normal(mean, std, size)}). */
@@ -315,7 +321,7 @@ public final class Torch {
     }
 
     public static Tensor normal(Generator g, double mean, double std, int... shape) {
-        return Creation.normal(g.random(), mean, std, Shape.of(shape), DType.FLOAT32);
+        return Creation.normal(g.javaRandom(), mean, std, Shape.of(shape), DType.FLOAT32);
     }
 
     /** 1 with probability p, 0 otherwise, for each number p (PyTorch: {@code torch.bernoulli(p)}). */
@@ -324,7 +330,7 @@ public final class Torch {
     }
 
     public static Tensor bernoulli(Generator g, Tensor p) {
-        return Creation.bernoulli(g.random(), p);
+        return Creation.bernoulli(g.javaRandom(), p);
     }
 
     /** n places drawn from each row, in proportion to the weights (PyTorch: {@code torch.multinomial}); INT64. */
@@ -332,8 +338,9 @@ public final class Torch {
         return Creation.multinomial(shared(), weights, n, replacement);
     }
 
+    /** PyTorch's picks for g's seed, row after row ({@code torch.multinomial(w, n, replacement, generator=g)}). */
     public static Tensor multinomial(Generator g, Tensor weights, int n, boolean replacement) {
-        return Creation.multinomial(g.random(), weights, n, replacement);
+        return Creation.multinomial(g, weights, n, replacement);
     }
 
     /**

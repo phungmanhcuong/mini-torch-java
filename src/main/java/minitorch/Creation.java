@@ -158,6 +158,35 @@ final class Creation {
      * {@code n} places drawn from each row of weights (one axis, or a table of rows), with chances in proportion to
      * the weights; without replacement a place is drawn at most once (PyTorch: {@code torch.multinomial}). INT64.
      */
+    /** {@link Generator#randint(long, long, int)} as an INT64 tensor of this shape: PyTorch's numbers for the seed. */
+    static Tensor randint(Generator g, long low, long high, Shape shape) {
+        long[] drawn = g.randint(low, high, shape.count());
+        double[] values = new double[drawn.length];
+        for (int i = 0; i < drawn.length; i++) {
+            values[i] = drawn[i];
+        }
+        return Tensor.ofWide(values, DType.INT64, shape);
+    }
+
+    /** Each row through {@link Generator#multinomial}, one row after the other, as PyTorch does. */
+    static Tensor multinomial(Generator g, Tensor weights, int n, boolean replacement) {
+        if (weights.dim() != 1 && weights.dim() != 2) {
+            throw new IllegalArgumentException("multinomial needs weights of 1 or 2 axes; these have " + weights.dim());
+        }
+        floats(weights.dtype(), "multinomial");
+        int along = weights.size(-1);
+        int rows = weights.dim() == 1 ? 1 : weights.size(0);
+        double[] ws = weights.toDoubleArray();
+        double[] out = new double[rows * n];
+        for (int r = 0; r < rows; r++) {
+            int[] picks = g.multinomial(java.util.Arrays.copyOfRange(ws, r * along, (r + 1) * along), n, replacement);
+            for (int k = 0; k < n; k++) {
+                out[r * n + k] = picks[k];
+            }
+        }
+        return Tensor.ofWide(out, DType.INT64, weights.dim() == 1 ? Shape.of(n) : Shape.of(rows, n));
+    }
+
     static Tensor multinomial(Random random, Tensor weights, int n, boolean replacement) {
         if (weights.dim() != 1 && weights.dim() != 2) {
             throw new IllegalArgumentException("multinomial needs weights of 1 or 2 axes; these have " + weights.dim());

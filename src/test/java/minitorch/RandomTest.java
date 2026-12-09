@@ -12,8 +12,9 @@ import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 
 /**
- * Random tensors: Java's generator, not PyTorch's, so the checks are what PyTorch promises: the same seed gives the
- * same numbers, the kinds and ranges are right, and the shares come out as asked (within 4 spreads of chance).
+ * Random tensors: mostly Java's generator, not PyTorch's, so the checks are what PyTorch promises: the same seed gives
+ * the same numbers, the kinds and ranges are right, and the shares come out as asked (within 4 spreads of chance).
+ * Whole numbers, orders and picks from a {@link Generator} are PyTorch's own, and checked against them.
  */
 class RandomTest {
     @Test
@@ -29,6 +30,25 @@ class RandomTest {
         Torch.manualSeed(7);
         Torch.rand(new Generator(1), 100);
         assertArrayEquals(shared.data(), Torch.rand(3).data(), "drawing from g does not move the shared generator");
+    }
+
+    @Test
+    void wholeNumbersOrdersAndPicksFromAGeneratorArePyTorchs() {
+        // PyTorch 2.15: g = torch.Generator(); g.manual_seed(5) before each line
+        Generator g = new Generator();
+        g.manualSeed(5);
+        assertArrayEquals(new long[] {-1, 2, 0, -2, -1, -2, 0, 1}, Torch.randint(g, -2, 3, 8).toLongArray());
+        g.manualSeed(5);
+        assertArrayEquals(new long[] {425438759118L, 1030067709629L, 989404716150L},
+                          Torch.randint(g, 0, 1L << 40, 3).toLongArray());
+        g.manualSeed(5);
+        assertArrayEquals(new int[] {1, 4, 9, 6, 3, 5, 0, 2, 8, 7}, Torch.randperm(g, 10));
+        g.manualSeed(5);
+        assertArrayEquals(new long[] {2, 2, 2, 2, 2, 3},
+                          Torch.multinomial(g, Torch.tensor(1f, 0f, 3f, 2f), 6, true).toLongArray());
+        g.manualSeed(5);
+        Tensor rows = Torch.multinomial(g, Torch.tensor(new float[] {1, 2, 3, 2, 4, 1, 1, 1}, 2, 4), 3, false);
+        assertArrayEquals(new long[] {2, 1, 3, 0, 2, 3}, rows.toLongArray());
     }
 
     @Test
