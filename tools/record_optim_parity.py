@@ -97,6 +97,26 @@ def optimizers():
     add("adamw_amsgrad", lambda w, b: o.AdamW([w, b], lr=0.1, weight_decay=0.2, amsgrad=True))
     add("adamw_groups", lambda w, b: o.AdamW([{"params": [w], "weight_decay": 0.0}, {"params": [b], "lr": 0.2}],
                                              lr=0.05, weight_decay=0.3))
+    add("rmsprop", lambda w, b: o.RMSprop([w, b], lr=0.05))
+    add("rmsprop_momentum", lambda w, b: o.RMSprop([w, b], lr=0.02, alpha=0.9, momentum=0.8))
+    add("rmsprop_centered", lambda w, b: o.RMSprop([w, b], lr=0.05, centered=True, weight_decay=0.05))
+    add("rmsprop_centered_momentum", lambda w, b: o.RMSprop([w, b], lr=0.02, eps=1e-6, momentum=0.5, centered=True))
+    add("adagrad", lambda w, b: o.Adagrad([w, b], lr=0.3))
+    add("adagrad_settings", lambda w, b: o.Adagrad([w, b], lr=0.3, lr_decay=0.1, weight_decay=0.05,
+                                                   initial_accumulator_value=0.5, eps=1e-6))
+    add("adadelta", lambda w, b: o.Adadelta([w, b]))
+    add("adadelta_settings", lambda w, b: o.Adadelta([w, b], lr=5.0, rho=0.8, eps=1e-4, weight_decay=0.05))
+    add("adamax", lambda w, b: o.Adamax([w, b], lr=0.1))
+    add("adamax_settings", lambda w, b: o.Adamax([w, b], lr=0.1, betas=(0.8, 0.95), eps=1e-6, weight_decay=0.1))
+    add("nadam", lambda w, b: o.NAdam([w, b], lr=0.1))
+    add("nadam_settings", lambda w, b: o.NAdam([w, b], lr=0.1, betas=(0.8, 0.95), eps=1e-6, weight_decay=0.1,
+                                               momentum_decay=0.05))
+    add("nadam_decoupled", lambda w, b: o.NAdam([w, b], lr=0.1, weight_decay=0.1, decoupled_weight_decay=True))
+    add("radam", lambda w, b: o.RAdam([w, b], lr=0.05))
+    add("radam_settings", lambda w, b: o.RAdam([w, b], lr=0.05, betas=(0.8, 0.9), eps=1e-6, weight_decay=0.1))
+    add("radam_decoupled", lambda w, b: o.RAdam([w, b], lr=0.05, weight_decay=0.1, decoupled_weight_decay=True))
+    add("rmsprop_groups", lambda w, b: o.RMSprop([{"params": [w]}, {"params": [b], "lr": 0.1, "centered": True}],
+                                                 lr=0.05))
     return c
 
 
