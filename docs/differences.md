@@ -15,7 +15,7 @@ where it behaves differently on purpose.
   `optimizer.zeroGrad()` each step. Unlike PyTorch, a second `backward()` through the same calculation is allowed;
   PyTorch refuses it unless you ask it to keep the graph.
 - `Conv2d`: no dilation or groups. `MaxPool2d`: square kernels, no ceil mode. `LayerNorm`: over the last axis only.
-- Losses give the mean (no `reduction="sum"` or `"none"`). `SGD` has no dampening and no Nesterov momentum; `Adam`
+- Losses for class numbers (`CrossEntropyLoss`, `NLLLoss`) take scores of shape (rows, classes) only. `SGD` has no dampening and no Nesterov momentum; `Adam`
   has no amsgrad.
 - A layer needs at least one channel: `Conv2d` and `BatchNorm2d` refuse 0.
 - Starting weights use Java's random numbers. A seed gives the same weights on every run, but not the weights

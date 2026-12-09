@@ -222,12 +222,150 @@ public final class Functional {
 
     /** The mean of the squared differences. */
     public static Tensor mseLoss(Tensor input, Tensor target) {
-        if (!input.shape().equals(target.shape())) {
-            throw new IllegalArgumentException("mseLoss needs two tensors of one shape, got " + input.shape() + " and "
-                                               + target.shape());
+        return Losses.mse(input, target, Reduction.MEAN);
+    }
+
+    /** The squared differences: all of them, their mean or their sum (PyTorch: {@code F.mse_loss(..., reduction)}). */
+    public static Tensor mseLoss(Tensor input, Tensor target, Reduction reduction) {
+        return Losses.mse(input, target, reduction);
+    }
+
+    /** The mean of the absolute differences (PyTorch: {@code F.l1_loss}). One far-off item pulls less than in mseLoss. */
+    public static Tensor l1Loss(Tensor input, Tensor target) {
+        return Losses.l1(input, target, Reduction.MEAN);
+    }
+
+    public static Tensor l1Loss(Tensor input, Tensor target, Reduction reduction) {
+        return Losses.l1(input, target, reduction);
+    }
+
+    /** {@link #smoothL1Loss(Tensor, Tensor, double, Reduction)} with beta = 1 and the mean. */
+    public static Tensor smoothL1Loss(Tensor input, Tensor target) {
+        return Losses.smoothL1(input, target, 1.0, Reduction.MEAN);
+    }
+
+    /**
+     * Squared for a small difference d, absolute for a big one: 0.5 * d^2 / beta where |d| is below beta,
+     * |d| - 0.5 * beta otherwise (PyTorch: {@code F.smooth_l1_loss}). With beta = 0 it is l1Loss.
+     */
+    public static Tensor smoothL1Loss(Tensor input, Tensor target, double beta, Reduction reduction) {
+        return Losses.smoothL1(input, target, beta, reduction);
+    }
+
+    /** {@link #huberLoss(Tensor, Tensor, double, Reduction)} with delta = 1 and the mean. */
+    public static Tensor huberLoss(Tensor input, Tensor target) {
+        return Losses.huber(input, target, 1.0, Reduction.MEAN);
+    }
+
+    /**
+     * 0.5 * d^2 where the difference |d| is at most delta, delta * (|d| - 0.5 * delta) otherwise (PyTorch:
+     * {@code F.huber_loss}): smoothL1Loss times delta.
+     */
+    public static Tensor huberLoss(Tensor input, Tensor target, double delta, Reduction reduction) {
+        return Losses.huber(input, target, delta, reduction);
+    }
+
+    /**
+     * The loss for log-probabilities and one right class per row (PyTorch: {@code F.nll_loss}): minus the input at
+     * the right class, times that class's weight when {@code weight} (one number per class, or null) is given. Rows
+     * whose target is {@code ignoreIndex} are left out. The mean divides by the sum of the counted rows' weights.
+     * The input has the shape (rows, classes); it is usually the result of logSoftmax.
+     */
+    public static Tensor nllLoss(Tensor logProbabilities, int[] targets, Tensor weight, int ignoreIndex,
+                                 Reduction reduction) {
+        return Losses.nll(logProbabilities, targets, weight, ignoreIndex, reduction);
+    }
+
+    /** nllLoss with no class weights, leaving out the target -100, and the mean: PyTorch's defaults. */
+    public static Tensor nllLoss(Tensor logProbabilities, int[] targets) {
+        return Losses.nll(logProbabilities, targets, null, -100, Reduction.MEAN);
+    }
+
+    /**
+     * The loss for a yes-or-no answer given as a probability (PyTorch: {@code F.binary_cross_entropy}):
+     * -(target * log(p) + (1 - target) * log(1 - p)) per number, times {@code weight} when it is given (null for
+     * none; it is broadcast). As in PyTorch a logarithm is never taken below -100, so p = 0 or 1 gives a big
+     * loss, not an infinite one. No gradient flows to the target.
+     */
+    public static Tensor binaryCrossEntropy(Tensor input, Tensor target, Tensor weight, Reduction reduction) {
+        return Losses.binaryCrossEntropy(input, target, weight, reduction);
+    }
+
+    public static Tensor binaryCrossEntropy(Tensor input, Tensor target) {
+        return Losses.binaryCrossEntropy(input, target, null, Reduction.MEAN);
+    }
+
+    /**
+     * The same loss from raw scores: the sigmoid is part of it, worked out in a way that cannot overflow (PyTorch:
+     * {@code F.binary_cross_entropy_with_logits}). {@code posWeight} (null for none; usually one number per class)
+     * multiplies the loss of the items whose target is 1: a way to make up for rare positives. No gradient flows
+     * to the target.
+     */
+    public static Tensor binaryCrossEntropyWithLogits(Tensor input, Tensor target, Tensor weight, Tensor posWeight,
+                                                      Reduction reduction) {
+        return Losses.binaryCrossEntropyWithLogits(input, target, weight, posWeight, reduction);
+    }
+
+    public static Tensor binaryCrossEntropyWithLogits(Tensor input, Tensor target) {
+        return Losses.binaryCrossEntropyWithLogits(input, target, null, null, Reduction.MEAN);
+    }
+
+    /**
+     * How far a spread of probabilities is from a target spread (PyTorch: {@code F.kl_div}). The input holds
+     * log-probabilities; the target holds probabilities, or their logarithms when {@code logTarget} is true. Per
+     * number: target * (log(target) - input), and 0 where the target is 0. {@code Reduction.BATCH_MEAN}, the sum
+     * divided by the number of rows, is the value the math books call the KL divergence. No gradient flows to
+     * the target.
+     */
+    public static Tensor klDiv(Tensor input, Tensor target, Reduction reduction, boolean logTarget) {
+        return Losses.klDiv(input, target, reduction, logTarget);
+    }
+
+    /** klDiv with the mean over every number and a target of probabilities: PyTorch's defaults. */
+    public static Tensor klDiv(Tensor input, Tensor target) {
+        return Losses.klDiv(input, target, Reduction.MEAN, false);
+    }
+
+    /**
+     * Pulls two rows of numbers to point the same way (label 1) or apart (label -1) (PyTorch:
+     * {@code F.cosine_embedding_loss}). With cos the cosine of the angle between the rows: 1 - cos for the label
+     * 1, max(0, cos - margin) for the label -1. The inputs have the shape (rows, numbers), the labels (rows).
+     */
+    public static Tensor cosineEmbeddingLoss(Tensor first, Tensor second, Tensor labels, double margin,
+                                             Reduction reduction) {
+        return Losses.cosineEmbedding(first, second, labels, margin, reduction);
+    }
+
+    /**
+     * Asks that the first number be above the second by at least the margin where the label is 1, and the other
+     * way round where it is -1 (PyTorch: {@code F.margin_ranking_loss}): max(0, -label * (first - second) + margin).
+     */
+    public static Tensor marginRankingLoss(Tensor first, Tensor second, Tensor labels, double margin,
+                                           Reduction reduction) {
+        return Losses.marginRanking(first, second, labels, margin, reduction);
+    }
+
+    /**
+     * Cross-entropy with every option of PyTorch's {@code F.cross_entropy}: {@code weight} holds one weight per
+     * class (null for none), rows whose target is {@code ignoreIndex} are left out, and {@code labelSmoothing}
+     * (0 to 1) moves that share of each target from the right class to an even spread over all classes, which
+     * keeps a model from becoming too sure. The mean divides by the sum of the counted rows' class weights.
+     */
+    public static Tensor crossEntropy(Tensor scores, int[] targets, Tensor weight, int ignoreIndex,
+                                      Reduction reduction, double labelSmoothing) {
+        if (weight == null && reduction == Reduction.MEAN && labelSmoothing == 0.0) {
+            return crossEntropy(scores, targets, ignoreIndex);  // the plain case has its own, faster calculation
         }
-        Tensor difference = input.sub(target);
-        return difference.mul(difference).mean();
+        return Losses.crossEntropy(scores, targets, weight, ignoreIndex, reduction, labelSmoothing);
+    }
+
+    /**
+     * Cross-entropy against a probability for every class (rows that add up to 1), not one right class (PyTorch:
+     * {@code F.cross_entropy} with a target of the scores' shape). The mean divides by the number of rows.
+     */
+    public static Tensor crossEntropy(Tensor scores, Tensor probabilities, Tensor weight, Reduction reduction,
+                                      double labelSmoothing) {
+        return Losses.crossEntropy(scores, probabilities, weight, reduction, labelSmoothing);
     }
 
     /** {@link #crossEntropy(Tensor, int[], int)} that leaves out rows whose target is -100, as PyTorch does. */
