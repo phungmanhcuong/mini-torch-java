@@ -14,8 +14,14 @@ public class Sequential extends Module {
 
     public Sequential(Module... layers) {
         for (Module layer : layers) {
-            this.layers.add(registerModule(String.valueOf(this.layers.size()), layer));
+            append(layer);
         }
+    }
+
+    /** Adds a layer at the end, and returns this row of layers (PyTorch: {@code append}). */
+    public final Sequential append(Module layer) {
+        layers.add(registerModule(String.valueOf(layers.size()), layer));
+        return this;
     }
 
     @Override
