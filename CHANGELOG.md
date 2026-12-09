@@ -17,6 +17,13 @@ All notable changes to this project are documented here. The format follows
   (load 25-36 on 8 cores) during these runs, so the times are slower than on a quiet machine; the gap between the two
   is far larger than the swing between turns. silu is about 2% of a SmolLM2 training step, so a step gains at most
   about that much; this was not measured.
+- SmolLM2's feed-forward gate, silu(gate) * up, runs in one pass forward and one pass backward (`SwiGlu`, inside the
+  example; no new public operation). The numbers are those of `gate.silu().mul(up)`, bit for bit, with and without
+  the vector module. The vector sigmoid now multiplies by 1 / (1 + e) instead of dividing, so the gradient takes one
+  division. Over 1,572,864 numbers, forward and backward, main against this change in 5 turns each: one core 40.1 ms
+  before, 31.5 ms after (faster in all 5 turns, 1.04x to 1.44x); 8 threads 31.8 ms before, 25.9 ms after (1.13x to
+  2.30x). Forward alone showed no gain on one core. The machine was busy (load 26-36 on 8 cores), so the size of the
+  gain is rough; the gate is a few percent of a training step, which was not timed.
 
 ## [0.3.1] - 2026-12-08
 

@@ -21,6 +21,8 @@ PLANTS = [  # (what, file, the right code, the wrong code)
      "                    sums[i] += grad[at + i];", "                    sums[i] += grad[i];"),
     ("a vector silu gradient without the x * s * (1 - s) part", "VectorRows.java",
      "        return x.mul(s).mul(rest).add(s);", "        return s;"),
+    ("SmolLM2's one-pass gate that passes x, not silu(x), back to up", "examples/VectorSwiGlu.java",
+     "        FloatVector upGrad = gs.mul(silu);", "        FloatVector upGrad = gs.mul(xs);"),
 ]
 
 missed = 0
