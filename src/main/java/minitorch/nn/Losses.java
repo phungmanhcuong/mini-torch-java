@@ -1,6 +1,7 @@
 package minitorch.nn;
 
 import java.util.Arrays;
+import java.util.function.UnaryOperator;
 
 import minitorch.Shape;
 import minitorch.Tensor;
@@ -160,9 +161,9 @@ final class Losses {
 
     private static Rows rows(String who, Tensor scores, int[] targets, Tensor weight, int ignoreIndex) {
         if (scores.dim() != 2 || scores.size(0) != targets.length) {
-            throw new IllegalArgumentException(who + " needs the shape (rows, classes) and one target per row; got "
-                                               + scores.shape() + " and " + targets.length
-                                               + " targets (reshape a longer shape to two axes first)");
+            throw new IllegalArgumentException(who + " needs the shape (rows, classes) or (rows, classes, ...) and one "
+                                               + "target per place; got " + scores.shape() + " and "
+                                               + targets.length + " targets");
         }
         int classes = scores.size(1);
         if (weight != null && (weight.dim() != 1 || weight.size(0) != classes)) {
@@ -185,7 +186,39 @@ final class Losses {
         return new Rows(targets.clone(), rowWeight, weightSum);
     }
 
+    /**
+     * Scores of shape (N, C, d1, d2, ...) as rows: (N * d1 * d2 * ..., C), the classes last, in the order of the
+     * targets (N, d1, d2, ...). A result per row goes back to (N, d1, d2, ...) with {@link #places}.
+     */
+    private static Tensor classesLast(Tensor scores) {
+        int[] order = new int[scores.dim()];
+        order[0] = 0;
+        for (int axis = 2; axis < order.length; axis++) {
+            order[axis - 1] = axis;
+        }
+        order[order.length - 1] = 1;
+        return scores.permute(order).reshape(-1, scores.size(1));
+    }
+
+    /** The shape (N, d1, d2, ...) of scores (N, C, d1, d2, ...): one place per target. */
+    private static int[] places(Tensor scores) {
+        int[] sizes = scores.shape().sizes();
+        int[] shape = new int[sizes.length - 1];
+        shape[0] = sizes[0];
+        System.arraycopy(sizes, 2, shape, 1, sizes.length - 2);
+        return shape;
+    }
+
+    /** A loss of class scores (N, C, d1, ...) worked out as rows, and its per-place values put back in shape. */
+    private static Tensor overPlaces(Tensor scores, Reduction reduction, UnaryOperator<Tensor> loss) {
+        Tensor result = loss.apply(classesLast(scores));
+        return reduction == Reduction.NONE ? result.reshape(places(scores)) : result;
+    }
+
     static Tensor nll(Tensor logProbabilities, int[] targets, Tensor weight, int ignoreIndex, Reduction reduction) {
+        if (logProbabilities.dim() > 2) {
+            return overPlaces(logProbabilities, reduction, rows -> nll(rows, targets, weight, ignoreIndex, reduction));
+        }
         Rows rows = rows("nllLoss", logProbabilities, targets, weight, ignoreIndex);
         return nll(logProbabilities, rows, reduction);
     }
@@ -232,6 +265,10 @@ final class Losses {
     static Tensor crossEntropy(Tensor scores, int[] targets, Tensor weight, int ignoreIndex, Reduction reduction,
                                double labelSmoothing) {
         smoothing(labelSmoothing);
+        if (scores.dim() > 2) {
+            return overPlaces(scores, reduction,
+                              rows -> crossEntropy(rows, targets, weight, ignoreIndex, reduction, labelSmoothing));
+        }
         Rows rows = rows("crossEntropy", scores, targets, weight, ignoreIndex);
         Tensor logProbabilities = scores.logSoftmax(1);
         Tensor right = nll(logProbabilities, rows, reduction);
@@ -258,11 +295,16 @@ final class Losses {
     static Tensor crossEntropy(Tensor scores, Tensor probabilities, Tensor weight, Reduction reduction,
                                double labelSmoothing) {
         smoothing(labelSmoothing);
-        if (scores.dim() != 2) {
-            throw new IllegalArgumentException("crossEntropy needs scores of shape (rows, classes); got "
-                                               + scores.shape());
-        }
         sameShape("crossEntropy with probabilities", scores, probabilities);
+        if (scores.dim() > 2) {
+            Tensor target = classesLast(probabilities);
+            return overPlaces(scores, reduction,
+                              rows -> crossEntropy(rows, target, weight, reduction, labelSmoothing));
+        }
+        if (scores.dim() != 2) {
+            throw new IllegalArgumentException("crossEntropy needs scores of shape (rows, classes) or (rows, classes, "
+                                               + "...); got " + scores.shape());
+        }
         Tensor target = labelSmoothing == 0.0 ? probabilities
             : probabilities.mul(1.0 - labelSmoothing).add(labelSmoothing / scores.size(1));
         return reduce(weighted(scores.logSoftmax(1).mul(target), weight).sum(1).neg(), reduction);

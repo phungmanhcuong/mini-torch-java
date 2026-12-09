@@ -171,4 +171,23 @@ class ContainersTest {
         Tensor x = Torch.tensor(1f, -2f);
         assertSame(x, model.forward(x));
     }
+
+    @Test
+    void aBufferThatIsNotPersistentIsListedButNotSaved() {
+        class Cached extends Module {
+            final Tensor kept = registerBuffer("kept", Torch.zeros(2));
+            final Tensor cache = registerBuffer("cache", Torch.ones(3), false);
+
+            @Override
+            public Tensor forward(Tensor x) {
+                return x;
+            }
+        }
+        Cached part = new Cached();
+        assertEquals(List.of("kept", "cache"), part.namedBuffers().stream().map(Map.Entry::getKey).toList());
+        assertEquals(List.of("kept"), List.copyOf(part.stateDict().keySet()));
+        part.loadStateDict(Map.of("kept", Torch.ones(2)));
+        assertEquals(1f, part.kept.data()[0]);
+        assertEquals(1f, part.cache.data()[0]);
+    }
 }

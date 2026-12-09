@@ -23,7 +23,7 @@ public class NLLLoss {
         this.reduction = reduction;
     }
 
-    /** Log-probabilities of shape (rows, classes) and the right class of each row. */
+    /** Log-probabilities of shape (rows, classes) or (rows, classes, d1, ...) and the right class of each place. */
     public Tensor forward(Tensor logProbabilities, int[] targets) {
         return Functional.nllLoss(logProbabilities, targets, weight, ignoreIndex, reduction);
     }

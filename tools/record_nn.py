@@ -262,6 +262,15 @@ def loss_cases():
     add("margin_ranking", lambda a, b, y: F.margin_ranking_loss(a, b, y), [torch.randn(6), torch.randn(6)], fixed=[labels])
     add("margin_ranking_margin_sum", lambda a, b, y: F.margin_ranking_loss(a, b, y, margin=0.7, reduction="sum"), [torch.randn(6), torch.randn(6)], fixed=[labels])
     add("margin_ranking_none", lambda a, b, y: F.margin_ranking_loss(a, b, y, margin=0.4, reduction="none"), [torch.randn(6), torch.randn(6)], fixed=[labels])
+
+    # class scores per place: (N, C, d1, ...) with one target per place, flattened (N, d1, ...) row after row
+    places = [0, 2, 1, 1, -100, 0, 2, 2, 1, 0, -100, 1]  # (2, 3, 2) targets for (2, 3, 3, 2) scores
+    flat = lambda ints, *shape: torch.tensor(ints).reshape(*shape)
+    add("ce_places", lambda x: F.cross_entropy(x, flat(places, 2, 3, 2)), [torch.randn(2, 3, 3, 2)], ints=places)
+    add("ce_places_weight_smooth_none", lambda x, w: F.cross_entropy(x, flat(places, 2, 3, 2), weight=w, label_smoothing=0.1, reduction="none"), [torch.randn(2, 3, 3, 2)], fixed=[torch.rand(3) + 0.5], ints=places)
+    add("nll_places_sum", lambda x: F.nll_loss(x, flat(places[:6], 2, 3), reduction="sum"), [torch.log_softmax(torch.randn(2, 3, 3), 1)], ints=places[:6])
+    add("ce_places_plain", lambda x: F.cross_entropy(x, flat(places[:6], 2, 3)), [torch.randn(2, 4, 3)], ints=places[:6])
+    add("ce_places_probabilities", lambda x, t: F.cross_entropy(x, t), [torch.randn(2, 3, 4)], fixed=[torch.softmax(torch.randn(2, 3, 4), 1)])
     return c
 
 

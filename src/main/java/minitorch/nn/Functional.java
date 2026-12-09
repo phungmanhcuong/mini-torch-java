@@ -442,6 +442,8 @@ public final class Functional {
      * class (null for none), rows whose target is {@code ignoreIndex} are left out, and {@code labelSmoothing}
      * (0 to 1) moves that share of each target from the right class to an even spread over all classes, which
      * keeps a model from becoming too sure. The mean divides by the sum of the counted rows' class weights.
+     * Scores of shape (rows, classes, d1, d2, ...), as for a picture where every pixel has a class, take one target
+     * per place, (rows, d1, d2, ...) laid out row after row; the reduction NONE gives that shape.
      */
     public static Tensor crossEntropy(Tensor scores, int[] targets, Tensor weight, int ignoreIndex,
                                       Reduction reduction, double labelSmoothing) {
@@ -472,10 +474,13 @@ public final class Functional {
      * target is {@code ignoreIndex} are not counted; with no row counted the loss is NaN, as in PyTorch.
      */
     public static Tensor crossEntropy(Tensor scores, int[] targets, int ignoreIndex) {
+        if (scores.dim() > 2) {  // (rows, classes, d1, ...): one target per place
+            return Losses.crossEntropy(scores, targets, null, ignoreIndex, Reduction.MEAN, 0.0);
+        }
         if (scores.dim() != 2 || scores.size(0) != targets.length) {
             throw new IllegalArgumentException("crossEntropy needs scores of shape (rows, classes) and one target per "
-                                               + "row; got " + scores.shape() + " and " + targets.length
-                                               + " targets (reshape a longer shape to two axes first)");
+                                               + "row, or (rows, classes, d1, ...) and one per place; got "
+                                               + scores.shape() + " and " + targets.length + " targets");
         }
         int rows = scores.size(0);
         int classes = scores.size(1);
