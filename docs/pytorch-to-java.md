@@ -28,6 +28,7 @@ operators for classes and no named arguments, so `a + b` is `a.add(b)` and optio
 | (no twin) | `x.data()` | the tensor's own `float[]`, not a copy and not PyTorch's `x.data`: read it, do not write to it |
 | `x.requires_grad_(True)`, `x.grad`, `x.detach()` | `x.requiresGrad(true)`, `x.grad()`, `x.detach()` | `requiresGrad(true)` changes `x` itself and returns it |
 | `loss.backward()` | `loss.backward()` | |
+| `torch.sin(x)`, `x.clamp(0, 1)`, `x > 0`, `torch.where(c, a, b)`, `x.masked_fill(m, v)` | `x.sin()`, `x.clamp(0, 1)`, `x.gt(0)`, `Torch.where(c, a, b)`, `x.maskedFill(m, v)` | comparisons give BOOL tensors; `2.0 ** x` is `Torch.pow(2.0, x)` |
 | `torch.autograd.grad(loss, [x, w])` | `Autograd.grad(loss, x, w)` | new tensors; nobody's `.grad` changes |
 | `torch.autograd.gradcheck(f, inputs)` | `Autograd.gradcheck(f, inputs...)` | `f` takes a `Tensor[]`; the inputs are FLOAT64 |
 | `torch.nn.Module`, `Parameter`, `Sequential` | `Module`, `Parameter`, `Sequential` | |

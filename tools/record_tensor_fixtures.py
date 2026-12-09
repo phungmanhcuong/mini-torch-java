@@ -135,5 +135,125 @@ def dtypes():
     r.write("tensor/dtypes.json")
 
 
+def math():
+    """Math number by number, comparisons, choices."""
+    r = Recorder(200)
+    unit = lambda *shape: torch.rand(*shape, dtype=F64) * 1.6 - 0.8  # inside -1..1, for asin, acos, atanh
+    for name, fn, make in [
+            ("log2", torch.log2, positive), ("log10", torch.log10, positive), ("log1p", torch.log1p, positive),
+            ("expm1", torch.expm1, randn), ("exp2", torch.exp2, randn), ("sin", torch.sin, randn),
+            ("cos", torch.cos, randn), ("tan", torch.tan, unit), ("asin", torch.asin, unit),
+            ("acos", torch.acos, unit), ("atan", torch.atan, randn), ("sinh", torch.sinh, randn),
+            ("cosh", torch.cosh, randn), ("asinh", torch.asinh, randn),
+            ("acosh", torch.acosh, lambda *shape: positive(*shape) + 1), ("atanh", torch.atanh, unit),
+            ("rsqrt", torch.rsqrt, positive), ("reciprocal", torch.reciprocal, positive),
+            ("erf", torch.erf, randn), ("erfc", torch.erfc, randn), ("square", torch.square, randn),
+            ("floor", torch.floor, lambda *shape: randn(*shape) * 3), ("ceil", torch.ceil, lambda *shape: randn(*shape) * 3),
+            ("round", torch.round, lambda *shape: randn(*shape) * 3), ("trunc", torch.trunc, lambda *shape: randn(*shape) * 3),
+            ("frac", torch.frac, lambda *shape: randn(*shape) * 3), ("sign", torch.sign, off_zero)]:
+        r.both(name, fn, [make(2, 3)])
+    wide = torch.tensor([-6.5, -3.5, -2.5, -1.0, -1e-9, 0.0, 1e-9, 0.5, 2.0, 2.5, 3.0, 3.5, 5.0, 9.0, 27.5], dtype=F64)
+    r.both("erf_far", torch.erf, [wide])
+    r.both("erfc_far", torch.erfc, [wide])
+    r.both("round_half", torch.round, [torch.tensor([0.5, 1.5, 2.5, -0.5, -1.5, -2.5], dtype=F64)], nudge=False)
+    r.both("sign_special", torch.sign, [torch.tensor([0.0, -0.0, float("nan"), float("inf")], dtype=F64)], nudge=False)
+    for name, fn in [("sin", torch.sin), ("log2", torch.log2), ("rsqrt", torch.rsqrt), ("reciprocal", torch.reciprocal),
+                     ("erf", torch.erf), ("exp2", torch.exp2), ("square", torch.square), ("floor", torch.floor),
+                     ("round", torch.round), ("sign", torch.sign)]:
+        r.one("int64_" + name, fn, [ints(2, 3, low=1)])
+    for name, fn in [("sin", torch.sin), ("square", torch.square), ("sign", torch.sign), ("reciprocal", torch.reciprocal)]:
+        r.one("bool_" + name, fn, [bools(2, 3)])
+    special = torch.tensor([float("nan"), float("inf"), -float("inf"), 1.5], dtype=F64)
+    r.both("nan_to_num", torch.nan_to_num, [special], nudge=False)
+    r.both("nan_to_num_given", lambda a: torch.nan_to_num(a, nan=-1.0, posinf=100.0, neginf=-100.0), [special], nudge=False)
+    r.one("int64_nan_to_num", torch.nan_to_num, [ints(2, 3)])
+    # clamp
+    r.both("clamp", lambda a: a.clamp(-0.5, 0.5), [randn(3, 4)])
+    r.both("clamp_bounds", lambda a: a.clamp(1.0, 2.0), [torch.tensor([0.0, 1.0, 1.5, 2.0, 3.0], dtype=F64)], nudge=False)
+    r.both("clamp_min_above_max", lambda a: a.clamp(2.0, 1.0), [randn(4) * 3], nudge=False)
+    r.both("clamp_min", lambda a: a.clamp(min=0.25), [randn(3, 4)])
+    r.both("clamp_max", lambda a: a.clamp(max=0.25), [randn(3, 4)])
+    r.both("clamp_min_bounds", lambda a: a.clamp(min=1.0), [torch.tensor([0.0, 1.0, 1.5], dtype=F64)], nudge=False)
+    r.both("clamp_max_bounds", lambda a: a.clamp(max=1.0), [torch.tensor([0.0, 1.0, 1.5], dtype=F64)], nudge=False)
+    r.one("int64_clamp_whole", lambda a: a.clamp(-2, 2), [ints(2, 3)])
+    r.one("int64_clamp_fraction", lambda a: a.clamp(-1.5, 2.5), [ints(2, 3)])
+    r.one("bool_clamp_whole", lambda a: a.clamp(0, 1), [bools(2, 3)])
+    r.one("int64_clamp_min_whole", lambda a: a.clamp(min=0), [ints(2, 3)])
+    r.one("int64_clamp_min_fraction", lambda a: a.clamp(min=0.5), [ints(2, 3)])
+    r.one("int64_clamp_max_whole", lambda a: a.clamp(max=1), [ints(2, 3)])
+    r.one("int64_clamp_max_fraction", lambda a: a.clamp(max=1.5), [ints(2, 3)])
+    # two tensors
+    r.both("pow_tensor", lambda a, b: a ** b, [positive(2, 3), randn(3)])
+    r.both("pow_tensor_at_zero", lambda a, b: a ** b,
+           [torch.tensor([0.0, 0.0, 2.0, 3.0], dtype=F64), torch.tensor([0.0, 2.0, 0.0, 1.0], dtype=F64)], nudge=False)
+    r.one("int64_pow_int64", lambda a, b: a ** b, [ints(2, 3), ints(3, low=0, high=4)])
+    r.one("int64_pow_float32", lambda a, b: a ** b, [ints(2, 3, low=1), randn(3).float()])
+    r.both("number_pow", lambda a: 2.5 ** a, [randn(2, 3)])
+    r.one("number_pow_int64", lambda a: 2.0 ** a, [ints(2, 3)])
+    r.both("maximum", torch.maximum, [randn(2, 3), randn(3)])
+    r.both("minimum", torch.minimum, [randn(2, 3), randn(2, 1)])
+    ties_a = torch.tensor([1.0, 2.0, 2.0, 3.0], dtype=F64)
+    ties_b = torch.tensor([2.0, 2.0, 1.0, 3.0], dtype=F64)
+    r.both("maximum_ties", torch.maximum, [ties_a, ties_b], nudge=False)
+    r.both("minimum_ties", torch.minimum, [ties_a, ties_b], nudge=False)
+    r.both("maximum_nan", torch.maximum, [torch.tensor([float("nan"), 1.0], dtype=F64),
+                                          torch.tensor([1.0, float("nan")], dtype=F64)], nudge=False)
+    r.one("maximum_int64_float32", torch.maximum, [ints(2, 3), randn(3).float()])
+    r.one("minimum_bool_bool", torch.minimum, [bools(2, 3), bools(2, 3)])
+    r.both("atan2", torch.atan2, [randn(2, 3), randn(3)])
+    r.one("int64_atan2", torch.atan2, [ints(2, 3, low=1), ints(3, low=1)])
+    r.both("hypot", torch.hypot, [randn(2, 3), randn(3)])
+    r.both("fmod", torch.fmod, [randn(2, 3) * 5, off_zero(3)])
+    r.both("remainder", torch.remainder, [randn(2, 3) * 5, off_zero(3)])
+    # PyTorch has no derivative for floor_divide and fails in backward(); here the result is cut off from its inputs
+    r.both("floor_divide", lambda a, b: torch.floor_divide(a.detach(), b.detach()), [randn(2, 3) * 5, off_zero(3)])
+    whole_a = torch.tensor([-7, 7, -7, 7, 6, 0])
+    whole_b = torch.tensor([2, 2, -3, -3, 3, 5])
+    r.one("int64_fmod", torch.fmod, [whole_a, whole_b])
+    r.one("int64_remainder", torch.remainder, [whole_a, whole_b])
+    r.one("int64_floor_divide", torch.floor_divide, [whole_a, whole_b])
+    r.both("lerp_tensor", torch.lerp, [randn(2, 3), randn(2, 3), torch.rand(3, dtype=F64)])
+    r.both("lerp_number", lambda a, b: torch.lerp(a, b, 0.3), [randn(2, 3), randn(3)])
+    r.both("lerp_number_beyond", lambda a, b: torch.lerp(a, b, 2.0), [randn(2, 3), randn(2, 3)])
+    # comparisons
+    near = lambda: (torch.randint(-2, 3, (2, 3)).double(), torch.randint(-2, 3, (3,)).double())
+    for name, fn in [("eq", torch.eq), ("ne", torch.ne), ("lt", torch.lt), ("le", torch.le), ("gt", torch.gt),
+                     ("ge", torch.ge)]:
+        r.both(name, fn, list(near()))
+        r.both(name + "_number", lambda a, fn=fn: fn(a, 1.0), [near()[0]])
+        r.one(name + "_int64_float32", fn, [ints(2, 3, low=-1, high=2), torch.randint(-1, 2, (3,)).float()])
+    r.one("eq_bool_int64", torch.eq, [bools(2, 3), ints(3, low=0, high=2)])
+    r.one("eq_nan", torch.eq, [torch.tensor([float("nan"), 1.0]), torch.tensor([float("nan"), 1.0])])
+    for name, fn in [("logical_and", torch.logical_and), ("logical_or", torch.logical_or),
+                     ("logical_xor", torch.logical_xor)]:
+        r.one(name, fn, [bools(2, 3), bools(3)])
+        r.one(name + "_numbers", fn, [ints(2, 3, low=-1, high=2), torch.randint(-1, 2, (2, 3)).float()])
+    r.one("logical_not", torch.logical_not, [bools(2, 3)])
+    r.one("logical_not_int64", torch.logical_not, [ints(2, 3, low=-1, high=2)])
+    r.both("isnan", torch.isnan, [special])
+    r.both("isinf", torch.isinf, [special])
+    r.both("isfinite", torch.isfinite, [special])
+    r.one("int64_isfinite", torch.isfinite, [ints(3)])
+    close_a = torch.tensor([1.0, 1.0, float("inf"), float("nan"), 0.0, 1e-9], dtype=F64)
+    close_b = torch.tensor([1.0 + 1e-6, 1.0 + 1e-4, float("inf"), float("nan"), 1e-9, 0.0], dtype=F64)
+    r.both("isclose", torch.isclose, [close_a, close_b])
+    r.both("isclose_given", lambda a, b: torch.isclose(a, b, rtol=1e-3, atol=0.0, equal_nan=True), [close_a, close_b])
+    # choices
+    r.both("where", lambda c, a, b: torch.where(c, a, b), [bools(2, 3), randn(2, 3), randn(2, 3)])
+    r.both("where_broadcast", lambda c, a, b: torch.where(c, a, b), [bools(3), randn(2, 1), randn(2, 1, 1)])
+    r.both("where_number", lambda c, a: torch.where(c, a, 2.5), [bools(2, 3), randn(2, 3)])
+    r.one("where_int64_float32", lambda c, a, b: torch.where(c, a, b), [bools(2, 3), ints(2, 3), randn(3).float()])
+    r.one("where_int64_number", lambda c, a: torch.where(c, a, 2.5), [bools(2, 3), ints(2, 3)])
+    r.one("where_bool_bool", lambda c, a, b: torch.where(c, a, b), [bools(2, 3), bools(2, 3), bools(2, 3)])
+    r.both("where_same_twice", lambda c, a: torch.where(c, a, a * 2), [bools(2, 3), randn(2, 3)])
+    r.both("masked_fill", lambda a, m: a.masked_fill(m, -1.5), [randn(2, 3), bools(2, 3)])
+    r.both("masked_fill_broadcast", lambda a, m: a.masked_fill(m, float("-inf")), [randn(2, 3), bools(3)], nudge=False)
+    r.both("masked_fill_bigger_mask", lambda a, m: a.masked_fill(m, 7.0), [randn(3), bools(2, 3)])
+    r.one("int64_masked_fill", lambda a, m: a.masked_fill(m, 2.5), [ints(2, 3), bools(2, 3)])
+    r.one("bool_masked_fill", lambda a, m: a.masked_fill(m, 0), [bools(2, 3), bools(2, 3)])
+    r.write("tensor/math.json")
+
+
 if __name__ == "__main__":
     dtypes()
+    math()

@@ -158,6 +158,16 @@ public final class Torch {
         generator = new Random(seed);
     }
 
+    /** a where the condition is true, b where it is false, all three broadcast together. */
+    public static Tensor where(Tensor condition, Tensor a, Tensor b) {
+        return a.where(condition, b);
+    }
+
+    /** A plain number to the power of each number of a tensor (PyTorch: {@code 2.0 ** x}). */
+    public static Tensor pow(double base, Tensor exponent) {
+        return MathOps.powOfNumber(base, exponent);
+    }
+
     /** Tensors joined along their first axis. */
     public static Tensor cat(List<Tensor> tensors) {
         return Tensor.cat(tensors, 0);
