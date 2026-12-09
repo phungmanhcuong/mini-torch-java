@@ -32,7 +32,9 @@ import minitorch.Tensor;
  * pickle files, reading one cannot run code. In Python, read and write these files with the {@code safetensors}
  * package; {@code torch.load} does not read them.
  *
- * <p>Writing always uses 32-bit floats (F32). Reading also takes 64-bit floats, the two 16-bit kinds (F16 and
+ * <p>Writing always uses 32-bit floats (F32). Notes about the file ({@code __metadata__}) are written and read
+ * with {@link #save(Map, Map, Path)} and {@link #read}; {@link Checkpoint} keeps a whole training state that way.
+ * Reading also takes 64-bit floats, the two 16-bit kinds (F16 and
  * BF16, which big models are often stored in) and 32- and 64-bit whole numbers (a file saved by PyTorch has those
  * for counters), and turns them all into 32-bit floats.
  */
@@ -43,9 +45,30 @@ public final class Safetensors {
     private Safetensors() {
     }
 
+    /** What a file holds: its tensors by name, and its notes ({@code __metadata__}, empty when there are none). */
+    public record Contents(Map<String, Tensor> tensors, Map<String, String> metadata) {
+    }
+
     /** Writes the tensors, in the map's order, under their names. */
     public static void save(Map<String, ? extends Tensor> tensors, Path file) {
+        save(tensors, Map.of(), file);
+    }
+
+    /**
+     * Writes the tensors and notes about the file: names with a text each, which Python's {@code safetensors} gives
+     * as {@code safe_open(path, "pt").metadata()} (PyTorch: {@code save_file(tensors, path, metadata)}).
+     */
+    public static void save(Map<String, ? extends Tensor> tensors, Map<String, String> metadata, Path file) {
         StringBuilder header = new StringBuilder("{");
+        if (!metadata.isEmpty()) {
+            header.append(Json.quote(METADATA)).append(":{");
+            int written = 0;
+            for (Map.Entry<String, String> note : metadata.entrySet()) {
+                header.append(written++ > 0 ? "," : "").append(Json.quote(note.getKey())).append(':')
+                    .append(Json.quote(note.getValue()));
+            }
+            header.append('}');
+        }
         long offset = 0;
         for (Map.Entry<String, ? extends Tensor> entry : tensors.entrySet()) {
             if (entry.getKey().equals(METADATA)) {
@@ -94,6 +117,11 @@ public final class Safetensors {
 
     /** Reads every tensor of a file, by name, in the header's order. A file that is cut short or wrong is refused. */
     public static Map<String, Tensor> load(Path file) {
+        return read(file).tensors();
+    }
+
+    /** Reads every tensor of a file and its notes. A file that is cut short or wrong is refused. */
+    public static Contents read(Path file) {
         byte[] bytes;
         try {
             bytes = Files.readAllBytes(file);
@@ -121,6 +149,7 @@ public final class Safetensors {
             throw new IllegalArgumentException(file + ": the header is not a JSON object");
         }
         Map<String, Tensor> tensors = new LinkedHashMap<>();
+        Map<String, String> metadata = new LinkedHashMap<>();
         List<long[]> places = new ArrayList<>();
         for (Map.Entry<?, ?> entry : entries.entrySet()) {
             String name = (String) entry.getKey();
@@ -128,6 +157,9 @@ public final class Safetensors {
                 if (entry.getValue() != null && (!(entry.getValue() instanceof Map<?, ?> notes)
                                                  || !notes.values().stream().allMatch(String.class::isInstance))) {
                     throw new IllegalArgumentException(file + ": " + METADATA + " must be names with a text each");
+                }
+                if (entry.getValue() != null) {
+                    ((Map<?, ?>) entry.getValue()).forEach((key, value) -> metadata.put((String) key, (String) value));
                 }
                 continue;
             }
@@ -151,7 +183,7 @@ public final class Safetensors {
             throw new IllegalArgumentException(file + ": " + (bytes.length - start - expected)
                                                + " bytes after the last tensor belong to no tensor");
         }
-        return tensors;
+        return new Contents(tensors, metadata);
     }
 
     private static Tensor tensor(Map<?, ?> entry, ByteBuffer in, int start, int fileLength, List<long[]> places) {
