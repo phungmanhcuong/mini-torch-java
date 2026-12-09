@@ -230,12 +230,12 @@ differences (the calculation runs in 32-bit floats, the only number type here; t
 | `Linear` | `Linear` | yes | yes | |
 | `Bilinear` | `Bilinear`, `Functional.bilinear` | no | yes | |
 | `Embedding` | `Embedding` | part | yes | with `padding_idx` (also negative); no `max_norm`, no sparse gradients |
-| `Conv1d` | | no | no | |
-| `Conv2d` | `Conv2d` | part | part | stride and padding; no dilation, no groups |
-| `ConvTranspose1d`, `ConvTranspose2d` | | no | no | |
-| `MaxPool2d` | `MaxPool2d` | part | part | square kernels, no dilation, no ceil mode |
-| `MaxPool1d`, `AvgPool1d`, `AvgPool2d` | | no | no | |
-| `AdaptiveAvgPool1d`, `AdaptiveAvgPool2d` | | no | no | |
+| `Conv1d` | `Conv1d`, `Functional.conv1d` | no | yes | stride, padding, dilation, groups; no `padding="same"`, no padding modes other than zeros |
+| `Conv2d` | `Conv2d` | part | yes | stride, padding and dilation per side, groups; no `padding="same"`, no padding modes other than zeros |
+| `ConvTranspose1d`, `ConvTranspose2d` | the same names, `Functional.convTranspose1d`, `convTranspose2d` | no | yes | stride, padding, output padding, groups, dilation; no `output_size` argument to `forward` |
+| `MaxPool2d` | `MaxPool2d` | part | yes | per-side settings, dilation, ceil mode; no `return_indices` |
+| `MaxPool1d`, `AvgPool1d`, `AvgPool2d` | the same names, and `Functional.maxPool1d`, `avgPool1d`, `avgPool2d` | no | yes | ceil mode, `count_include_pad`; no `divisor_override` |
+| `AdaptiveAvgPool1d`, `AdaptiveAvgPool2d` | the same names, and `Functional.adaptiveAvgPool1d`, `adaptiveAvgPool2d` | no | yes | |
 | `BatchNorm1d` | `BatchNorm1d` | no | yes | (batch, features) and (batch, channels, length); running numbers as in PyTorch |
 | `BatchNorm2d` | `BatchNorm2d` | yes | yes | running numbers as in PyTorch |
 | `LayerNorm` | `LayerNorm` | part | yes | over one or several last axes; no `elementwise_affine=False` |
@@ -263,6 +263,7 @@ differences (the calculation runs in 32-bit floats, the only number type here; t
 | PyTorch | Here | Before | Now | Notes |
 |---|---|---|---|---|
 | `F.linear`, `F.embedding`, `F.layer_norm`, `F.rms_norm`, `F.dropout`, `F.conv2d`, `F.max_pool2d` | `Functional.*` | yes | yes | with the limits of the layers above |
+| `F.conv1d`, `F.conv_transpose1d`, `F.conv_transpose2d`, `F.max_pool1d`, `F.avg_pool1d`, `F.avg_pool2d`, `F.adaptive_avg_pool1d`, `F.adaptive_avg_pool2d` | `Functional.*` | no | yes | |
 | `F.scaled_dot_product_attention` | | no | no | |
 | `F.pad` | `Functional.pad` | no | yes | constant (also negative, to cut), reflect, replicate, circular |
 | `F.one_hot` | `Functional.oneHot` | no | yes | gives 32-bit floats, not whole numbers |

@@ -107,6 +107,10 @@ def init_cases():
     add("embedding.weight", nn.Embedding(300, 200).weight)
     add("bilinear.weight", nn.Bilinear(40, 30, 50).weight)
     add("bilinear.bias", nn.Bilinear(4, 3, 60000).bias)
+    add("conv1d.weight", nn.Conv1d(30, 400, 5).weight)
+    add("conv2d_groups.weight", nn.Conv2d(40, 300, 3, groups=4).weight)
+    add("conv_transpose2d.weight", nn.ConvTranspose2d(40, 60, 5).weight)
+    add("conv_transpose2d.bias", nn.ConvTranspose2d(2, 60000, 3).bias)
     return c
 
 
@@ -299,7 +303,64 @@ def layer_cases():
     return c
 
 
-FILES = {"init": init_cases, "activations": activation_cases, "losses": loss_cases, "layers": layer_cases}
+def conv_cases():
+    torch.manual_seed(4)
+    F = nn.functional
+    c = []
+    fn = lambda name, f, inputs: c.append(case(name, None, inputs, call=lambda _, *a: f(*a)))
+    layer = lambda name, made, x: c.append(case(name, shaken(made), [x]))
+    img = lambda *s: torch.randn(*s)
+
+    def apart(*shape):
+        """Numbers at least 0.1 apart, so that moving one by the step of the differences never changes a maximum."""
+        n = 1
+        for size in shape:
+            n *= size
+        return (torch.randperm(n).float() * 0.1 - n * 0.05).reshape(shape)
+    layer("conv1d", nn.Conv1d(3, 4, 3), img(2, 3, 9))
+    layer("conv1d_stride_pad_dilation", nn.Conv1d(2, 4, 3, stride=2, padding=2, dilation=2), img(2, 2, 11))
+    layer("conv1d_groups_no_bias", nn.Conv1d(4, 6, 2, groups=2, bias=False), img(2, 4, 7))
+    layer("conv1d_depthwise", nn.Conv1d(3, 3, 3, padding=1, groups=3), img(2, 3, 6))
+    layer("conv2d_dilation", nn.Conv2d(2, 3, 3, dilation=2, padding=1), img(2, 2, 8, 9))
+    layer("conv2d_groups", nn.Conv2d(4, 6, 3, groups=2, padding=1, stride=2), img(2, 4, 7, 6))
+    layer("conv2d_sides", nn.Conv2d(2, 3, (3, 2), stride=(2, 1), padding=(1, 0), dilation=(1, 2)), img(2, 2, 7, 8))
+    layer("conv2d_depthwise", nn.Conv2d(3, 6, 3, groups=3), img(1, 3, 5, 5))
+    layer("conv_transpose1d", nn.ConvTranspose1d(3, 2, 3), img(2, 3, 5))
+    layer("conv_transpose1d_all", nn.ConvTranspose1d(4, 6, 3, stride=2, padding=1, output_padding=1, groups=2,
+                                                     dilation=2), img(2, 4, 5))
+    layer("conv_transpose2d", nn.ConvTranspose2d(3, 2, 3), img(2, 3, 4, 4))
+    layer("conv_transpose2d_stride_pad", nn.ConvTranspose2d(2, 3, 4, stride=2, padding=1), img(2, 2, 3, 5))
+    layer("conv_transpose2d_all", nn.ConvTranspose2d(4, 2, (3, 2), stride=(2, 3), padding=(1, 0),
+                                                     output_padding=(1, 2), groups=2, bias=False, dilation=(1, 2)),
+          img(1, 4, 3, 4))
+    layer("max_pool1d", nn.MaxPool1d(3, stride=2, padding=1), apart(2, 3, 10))
+    layer("max_pool1d_dilation_ceil", nn.MaxPool1d(2, stride=2, dilation=2, ceil_mode=True), apart(2, 2, 9))
+    layer("max_pool2d_sides", nn.MaxPool2d((3, 2), stride=(2, 1), padding=(1, 0)), apart(2, 2, 7, 6))
+    layer("max_pool2d_dilation", nn.MaxPool2d(2, stride=1, dilation=2), apart(1, 2, 6, 6))
+    layer("max_pool2d_ceil", nn.MaxPool2d(3, stride=2, ceil_mode=True), apart(1, 2, 8, 6))
+    layer("max_pool2d_ceil_pad", nn.MaxPool2d(3, stride=2, padding=1, ceil_mode=True), apart(1, 2, 6, 7))
+    layer("avg_pool1d", nn.AvgPool1d(3, stride=2, padding=1), img(2, 3, 10))
+    layer("avg_pool1d_no_pad_count_ceil", nn.AvgPool1d(3, stride=2, padding=1, ceil_mode=True,
+                                                       count_include_pad=False), img(2, 2, 8))
+    layer("avg_pool2d", nn.AvgPool2d(2), img(2, 3, 6, 5))
+    layer("avg_pool2d_pad", nn.AvgPool2d(3, stride=2, padding=1), img(2, 2, 7, 6))
+    layer("avg_pool2d_pad_not_counted", nn.AvgPool2d(3, stride=2, padding=1, count_include_pad=False),
+          img(2, 2, 7, 6))
+    layer("avg_pool2d_ceil", nn.AvgPool2d((3, 2), stride=2, padding=(1, 0), ceil_mode=True), img(1, 2, 8, 7))
+    layer("avg_pool2d_ceil_not_counted", nn.AvgPool2d(3, stride=2, padding=1, ceil_mode=True,
+                                                      count_include_pad=False), img(1, 2, 6, 6))
+    layer("adaptive_avg_pool1d", nn.AdaptiveAvgPool1d(4), img(2, 3, 10))
+    layer("adaptive_avg_pool2d", nn.AdaptiveAvgPool2d((3, 4)), img(2, 2, 7, 9))
+    layer("adaptive_avg_pool2d_one", nn.AdaptiveAvgPool2d(1), img(2, 3, 5, 4))
+    layer("adaptive_avg_pool2d_bigger", nn.AdaptiveAvgPool2d((5, 3)), img(1, 2, 3, 2))
+    fn("f_conv2d_all", lambda x, w, b: F.conv2d(x, w, b, stride=(1, 2), padding=(2, 1), dilation=(2, 1), groups=2),
+       [img(2, 4, 6, 7), img(4, 2, 3, 3), img(4)])
+    fn("f_conv_transpose2d", lambda x, w: F.conv_transpose2d(x, w, stride=2, padding=1, output_padding=1),
+       [img(2, 3, 3, 3), img(3, 2, 3, 3)])
+    return c
+
+
+FILES = {"init": init_cases, "activations": activation_cases, "losses": loss_cases, "layers": layer_cases, "conv": conv_cases}
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
