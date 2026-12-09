@@ -105,6 +105,8 @@ def init_cases():
     add("conv2d.weight", conv.weight)
     add("conv2d.bias", nn.Conv2d(3, 60000, 2).bias)
     add("embedding.weight", nn.Embedding(300, 200).weight)
+    add("bilinear.weight", nn.Bilinear(40, 30, 50).weight)
+    add("bilinear.bias", nn.Bilinear(4, 3, 60000).bias)
     return c
 
 
@@ -254,7 +256,50 @@ def loss_cases():
     return c
 
 
-FILES = {"init": init_cases, "activations": activation_cases, "losses": loss_cases}
+def layer_cases():
+    torch.manual_seed(3)
+    F = nn.functional
+    c = []
+    fn = lambda name, f, inputs, fixed=(): c.append(case(name, None, inputs, call=lambda _, *a: f(*a), fixed=fixed))
+    layer = lambda name, made, inputs, call=None, fixed=(): c.append(case(name, shaken(made), inputs, call=call,
+                                                                          fixed=fixed))
+    # two inputs
+    layer("bilinear", nn.Bilinear(3, 4, 5), [torch.randn(2, 3), torch.randn(2, 4)])
+    layer("bilinear_no_bias_batch", nn.Bilinear(3, 2, 4, bias=False), [torch.randn(2, 3, 3), torch.randn(2, 3, 2)])
+    # ids are fixed whole numbers; only the table has a gradient
+    ids = torch.tensor([[0, 2, 5], [2, 1, 2]], dtype=torch.float32)
+    layer("embedding_padding", nn.Embedding(6, 3, padding_idx=2), [], call=lambda m, i: m(i.long()), fixed=[ids])
+    layer("embedding_padding_negative", nn.Embedding(6, 3, padding_idx=-1), [], call=lambda m, i: m(i.long()),
+          fixed=[ids])
+    layer("flatten_middle", nn.Flatten(1, 2), [torch.randn(2, 3, 4, 5)])
+    layer("flatten_last_two", nn.Flatten(-2, -1), [torch.randn(2, 3, 4)])
+    layer("flatten_first", nn.Flatten(0, 1), [torch.randn(2, 3, 4)])
+    layer("layer_norm_two_axes", nn.LayerNorm([4, 5]), [torch.randn(2, 3, 4, 5)])
+    layer("group_norm", nn.GroupNorm(2, 4), [torch.randn(3, 4, 5)])
+    layer("group_norm_image", nn.GroupNorm(3, 6), [torch.randn(2, 6, 3, 3)])
+    layer("group_norm_no_affine", nn.GroupNorm(4, 4, affine=False), [torch.randn(2, 4, 6)])
+    layer("batch_norm_1d_rows", nn.BatchNorm1d(3), [torch.randn(5, 3)])
+    layer("batch_norm_1d_sequences", nn.BatchNorm1d(3, eps=1e-3, momentum=0.3), [torch.randn(4, 3, 5)])
+    layer("batch_norm_1d_eval", nn.BatchNorm1d(3).eval(), [torch.randn(4, 3, 5)])
+    # F.pad
+    x = lambda: torch.randn(1, 2, 4, 5)
+    fn("pad_constant", lambda t: F.pad(t, (1, 2)), [torch.randn(2, 3, 4)])
+    fn("pad_constant_value_three_axes", lambda t: F.pad(t, (0, 1, 2, 0, 1, 1), value=1.5), [torch.randn(2, 3, 4)])
+    fn("pad_negative", lambda t: F.pad(t, (-1, 2, 1, -2)), [torch.randn(2, 3, 4)])
+    for mode in ("reflect", "replicate", "circular"):
+        fn(f"pad_{mode}", lambda t, m=mode: F.pad(t, (1, 3, 2, 1), mode=m), [x()])
+        fn(f"pad_{mode}_one_axis", lambda t, m=mode: F.pad(t, (2, 1), mode=m), [torch.randn(2, 3, 4)])
+    # F.normalize
+    fn("normalize", F.normalize, [torch.randn(3, 4)])
+    fn("normalize_p1_dim0", lambda t: F.normalize(t, p=1.0, dim=0), [torch.randn(3, 4)])
+    fn("normalize_p3_last", lambda t: F.normalize(t, p=3.0, dim=-1), [torch.randn(2, 3, 4)])
+    zero_row = torch.randn(3, 4)
+    zero_row[1] = 0.0
+    fn("normalize_zero_row", F.normalize, [zero_row])
+    return c
+
+
+FILES = {"init": init_cases, "activations": activation_cases, "losses": loss_cases, "layers": layer_cases}
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
