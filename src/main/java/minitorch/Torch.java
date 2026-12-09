@@ -335,4 +335,12 @@ public final class Torch {
     public static Tensor multinomial(Generator g, Tensor weights, int n, boolean replacement) {
         return Creation.multinomial(g.random(), weights, n, replacement);
     }
+
+    /**
+     * Einstein sums, as PyTorch's {@code torch.einsum("bij,bjk->bik", a, b)}: letters name axes, a letter in two
+     * inputs joins them, a letter missing from the output is summed over, "..." stands for the unnamed axes.
+     */
+    public static Tensor einsum(String equation, Tensor... inputs) {
+        return Products.einsum(equation, inputs);
+    }
 }

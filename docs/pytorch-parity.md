@@ -149,9 +149,9 @@ when the pull request that changes it merges.
 | PyTorch | Status | Priority | Notes |
 |---|---|---|---|
 | `matmul` with broadcasting, one-axis sides | have | high | the fast paths (vector module, threads) are here |
-| `mm`, `bmm` | missing | high | `matmul` does the work; the strict shapes are missing |
-| `mv`, `dot`, `outer` | missing | high | |
-| `einsum` | missing | high | |
+| `mm`, `bmm` | have | high | `matmul` does the work, with the strict shapes checked |
+| `mv`, `dot`, `outer` | have | high | also `trace` |
+| `einsum` | have | high | `Torch.einsum(eq, inputs...)`: any number of inputs, diagonals, implicit output, `...`, size-1 broadcasting; pairs run through `matmul` |
 | `tensordot`, `kron`, `cross` | missing | low | |
 | `baddbmm`, `addmm`, `addmv` | missing | low | |
 | `torch.linalg` (`inv`, `solve`, `det`, `svd`, `qr`, `cholesky`) | missing | low | |

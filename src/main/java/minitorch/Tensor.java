@@ -2259,6 +2259,34 @@ public class Tensor {
         return Reductions.topk(this, k, -1, true);
     }
 
+    // ----- the strict matrix products (Products); matmul does the work
+
+    /** Two tables, no broadcasting (PyTorch: {@code torch.mm}). */
+    public Tensor mm(Tensor other) {
+        return Products.mm(this, other);
+    }
+
+    /** Two stacks of tables of one count (PyTorch: {@code torch.bmm}). */
+    public Tensor bmm(Tensor other) {
+        return Products.bmm(this, other);
+    }
+
+    public Tensor mv(Tensor vector) {
+        return Products.mv(this, vector);
+    }
+
+    public Tensor dot(Tensor other) {
+        return Products.dot(this, other);
+    }
+
+    public Tensor outer(Tensor other) {
+        return Products.outer(this, other);
+    }
+
+    public Tensor trace() {
+        return Products.trace(this);
+    }
+
     // ----- helpers
 
     /** The loops along an axis. One number (shape ()) counts as an axis of size 1 named 0 or -1, as in PyTorch. */

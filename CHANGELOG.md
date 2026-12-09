@@ -29,6 +29,9 @@ All notable changes to this project are documented here. The format follows
   `logspace`, `eye`; `zerosLike`, `onesLike`, `fullLike`, `randLike`, `randnLike`; `x.clone()`; random numbers of
   FLOAT64, `randint`, `normal`, `bernoulli`, `multinomial`, and `Generator` objects of one's own
   (`new Generator().manualSeed(42)`). 26 new cases recorded from PyTorch 2.15 (`creation.json`).
+- Matrix products (`Products`): `mm`, `bmm`, `mv`, `dot`, `outer`, `trace`, and `Torch.einsum` (any number of
+  inputs, diagonals, implicit output, `...`); each pair of inputs runs through the fast `matmul`. 55 new cases
+  recorded from PyTorch 2.15 (`products.json`).
 
 ### Changed
 - Adam and AdamW update the weights in 32-bit floats, with the JDK's vector API when it is there (as PyTorch does

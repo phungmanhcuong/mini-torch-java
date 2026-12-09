@@ -32,6 +32,7 @@ operators for classes and no named arguments, so `a + b` is `a.add(b)` and optio
 | `x[1]`, `x[:, 1::2]`, `x[mask]`, `x.split(2, 1)` | `x.select(0, 1)`, `x.slice(1, 1, Integer.MAX_VALUE, 2)`, `x.maskedSelect(mask)`, `x.split(2, 1)` | one axis per call; `split`, `chunk` and `unbind` give a `List<Tensor>` |
 | `x.sum((0, 2))`, `x.var(1, correction=0)`, `values, idx = x.max(1)`, `x.topk(3)` | `x.sum(new int[] {0, 2}, false)`, `x.var(new int[] {1}, 0, false)`, `x.maxWithIndices(1, false)`, `x.topk(3)` | `ValuesIndices` has `values()` and `indices()` |
 | `torch.arange(0, 1, 0.1)`, `torch.linspace(0, 1, 5)`, `torch.eye(3)`, `torch.zeros_like(x)`, `torch.randint(0, 10, (2, 3))` | `Torch.arange(0, 1, 0.1)`, `Torch.linspace(0, 1, 5)`, `Torch.eye(3)`, `Torch.zerosLike(x)`, `Torch.randint(0, 10, 2, 3)` | `g = torch.Generator().manual_seed(42)` is `new Generator().manualSeed(42)`, given first: `Torch.randn(g, 2, 3)` |
+| `torch.einsum("bij,bjk->bik", a, b)`, `torch.bmm(a, b)`, `a.dot(b)` | `Torch.einsum("bij,bjk->bik", a, b)`, `a.bmm(b)`, `a.dot(b)` | |
 | `torch.autograd.grad(loss, [x, w])` | `Autograd.grad(loss, x, w)` | new tensors; nobody's `.grad` changes |
 | `torch.autograd.gradcheck(f, inputs)` | `Autograd.gradcheck(f, inputs...)` | `f` takes a `Tensor[]`; the inputs are FLOAT64 |
 | `torch.nn.Module`, `Parameter`, `Sequential` | `Module`, `Parameter`, `Sequential` | |
