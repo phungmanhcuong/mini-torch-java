@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs one example: ./run.sh FitLine | Xor | Digits [file to save the weights in]
+# Runs one example: ./run.sh FitLine | Xor | Digits [file to save the weights in] | TrainLoop [checkpoint file]
 # (builds the code first when needed)
 cd "$(dirname "$0")" || exit 1
 [ -d target/classes ] || mvn -q -DskipTests compile || exit 1
