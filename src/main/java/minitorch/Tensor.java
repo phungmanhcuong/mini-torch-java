@@ -35,9 +35,9 @@ import java.util.function.UnaryOperator;
  * true/false). A 32-bit tensor keeps a {@code float[]} and runs the fast loops of this class; the other kinds keep
  * their numbers as 64-bit floats and run the plain loops of {@link Wide}.
  *
- * <p>What differs from PyTorch: the layers take whole numbers (token ids, class numbers) as
- * {@code int[]}. No operation of this class changes a tensor's numbers. Only an optimizer and the
- * weight-filling helpers do, by writing into {@link #data()}; a tensor made from a weight by reshape, flatten,
+ * <p>What differs from PyTorch: the layers take whole numbers (token ids, class numbers) as {@code int[]}. A
+ * tensor's numbers change only by the in-place operations ({@code add_} and the like, see {@link InPlace}) and by
+ * an optimizer or the weight-filling helpers writing into {@link #data()}; a tensor made by reshape, flatten,
  * unsqueeze, squeeze or detach reads the same array, so it sees such a change. (transpose, t and permute copy,
  * except where they hand back the tensor itself.)
  */
@@ -115,6 +115,8 @@ public class Tensor {
     /** registerHook's functions, or null; retainGrad's wish to keep the gradient of a tensor that is not a leaf. */
     private List<UnaryOperator<Tensor>> hooks;
     private boolean retainsGrad;
+    /** The arrays this tensor's backward step may read and their versions then (see Versions); null for a leaf. */
+    private Versions.Saved saved;
 
     /** The numbers, row after row, in this shape. The array is used as it is, not copied. */
     public Tensor(float[] data, int... shape) {
@@ -203,6 +205,7 @@ public class Tensor {
                 out.parents = parents;
                 out.wanted = flags;
                 out.passBack = passBack;
+                out.saved = Versions.record(data, parents);
             }
         }
         return out;
@@ -237,6 +240,7 @@ public class Tensor {
                 out.parents = parents;
                 out.wanted = flags;
                 out.wideBack = back;
+                out.saved = Versions.record(out.array(), parents);
             }
         }
         return out;
@@ -418,6 +422,61 @@ public class Tensor {
         return () -> mine.remove(hook);
     }
 
+    /** The array of numbers itself, float[] or double[]: what tensors sharing numbers have in common. */
+    Object array() {
+        return data != null ? data : wide;
+    }
+
+    /** How often this tensor's numbers were changed in place (PyTorch: {@code x._version}). */
+    public int version() {
+        return Versions.of(array());
+    }
+
+    /**
+     * Notes that this tensor's backward step never reads its own numbers and that it shares them with nobody (a copy
+     * made by moving numbers), so changing them in place later is fine.
+     */
+    Tensor ownNotRead() {
+        if (saved != null) {
+            saved = saved.withoutOwn();
+        }
+        return this;
+    }
+
+    /** A tensor with this one's history and a copy of its numbers: what an in-place operation works from. */
+    Tensor snapshot() {
+        Tensor old = wide != null ? new Tensor(wide.clone(), dtype, shape) : new Tensor(data.clone(), shape);
+        old.requiresGrad = requiresGrad;
+        old.parents = parents;
+        old.wanted = wanted;
+        old.passBack = passBack;
+        old.wideBack = wideBack;
+        old.saved = saved;
+        return old;
+    }
+
+    /** The numbers of r written into this tensor's own array; with {@code history}, r's history too. */
+    void takeOver(Tensor r, boolean history) {
+        if (data != null) {
+            float[] values = r.toFloatArray();
+            System.arraycopy(values, 0, data, 0, values.length);
+        } else {
+            double[] values = r.toDoubleArray();
+            for (int i = 0; i < values.length; i++) {
+                wide[i] = dtype.cast(values[i]);
+            }
+        }
+        if (history) {
+            requiresGrad = r.requiresGrad;
+            parents = r.parents;
+            wanted = r.wanted;
+            passBack = r.passBack;
+            wideBack = r.wideBack;
+            saved = r.saved;
+        }
+        Versions.bump(array());
+    }
+
     /** Whether an operation made this tensor from inputs that want a gradient (PyTorch: {@code x.grad_fn} is set). */
     private boolean hasHistory() {
         return passBack != null || wideBack != null;
@@ -540,6 +599,7 @@ public class Tensor {
             if (node.retainsGrad && asked == null) {
                 node.grad = node.grad != null ? plus(node.grad, nodeGrad) : Wide.copy(nodeGrad);
             }
+            Versions.check(node.saved);
             Object[] parentGrads = node.passBack(nodeGrad);
             for (int p = 0; p < node.parents.length; p++) {
                 Tensor parent = node.parents[p];
@@ -2333,6 +2393,115 @@ public class Tensor {
 
     public Tensor trace() {
         return Products.trace(this);
+    }
+
+    // ----- in place (InPlace): the tensor's own numbers change, and so does every tensor sharing them
+
+    public Tensor add_(Tensor other) {
+        return InPlace.apply(this, "add_", t -> t.add(other), other);
+    }
+
+    public Tensor add_(double number) {
+        return InPlace.apply(this, "add_", t -> t.add(number));
+    }
+
+    /** A whole number: whole-number tensors stay whole, as {@link #add(long)}. */
+    public Tensor add_(long number) {
+        return InPlace.apply(this, "add_", t -> t.add(number));
+    }
+
+    public Tensor sub_(long number) {
+        return InPlace.apply(this, "sub_", t -> t.sub(number));
+    }
+
+    public Tensor mul_(long number) {
+        return InPlace.apply(this, "mul_", t -> t.mul(number));
+    }
+
+    public Tensor sub_(Tensor other) {
+        return InPlace.apply(this, "sub_", t -> t.sub(other), other);
+    }
+
+    public Tensor sub_(double number) {
+        return InPlace.apply(this, "sub_", t -> t.sub(number));
+    }
+
+    public Tensor mul_(Tensor other) {
+        return InPlace.apply(this, "mul_", t -> t.mul(other), other);
+    }
+
+    public Tensor mul_(double number) {
+        return InPlace.apply(this, "mul_", t -> t.mul(number));
+    }
+
+    public Tensor div_(Tensor other) {
+        return InPlace.apply(this, "div_", t -> t.div(other), other);
+    }
+
+    public Tensor div_(double number) {
+        return InPlace.apply(this, "div_", t -> t.div(number));
+    }
+
+    public Tensor pow_(double power) {
+        return InPlace.apply(this, "pow_", t -> t.pow(power));
+    }
+
+    public Tensor neg_() {
+        return InPlace.apply(this, "neg_", Tensor::neg);
+    }
+
+    public Tensor abs_() {
+        return InPlace.apply(this, "abs_", Tensor::abs);
+    }
+
+    public Tensor exp_() {
+        return InPlace.apply(this, "exp_", Tensor::exp);
+    }
+
+    public Tensor log_() {
+        return InPlace.apply(this, "log_", Tensor::log);
+    }
+
+    public Tensor sqrt_() {
+        return InPlace.apply(this, "sqrt_", Tensor::sqrt);
+    }
+
+    public Tensor relu_() {
+        return InPlace.apply(this, "relu_", Tensor::relu);
+    }
+
+    public Tensor sigmoid_() {
+        return InPlace.apply(this, "sigmoid_", Tensor::sigmoid);
+    }
+
+    public Tensor tanh_() {
+        return InPlace.apply(this, "tanh_", Tensor::tanh);
+    }
+
+    public Tensor clamp_(double min, double max) {
+        return InPlace.apply(this, "clamp_", t -> t.clamp(min, max));
+    }
+
+    public Tensor clamp_(long min, long max) {
+        return InPlace.apply(this, "clamp_", t -> t.clamp(min, max));
+    }
+
+    public Tensor maskedFill_(Tensor mask, double value) {
+        return InPlace.apply(this, "maskedFill_", t -> t.maskedFill(mask, value));
+    }
+
+    /** Every number {@code value} (PyTorch: {@code x.fill_(value)}). */
+    public Tensor fill_(double value) {
+        return InPlace.fill(this, value);
+    }
+
+    public Tensor zero_() {
+        return InPlace.fill(this, 0.0);
+    }
+
+    /** The numbers of src, broadcast to this shape and turned into this kind (PyTorch: {@code x.copy_(src)}). */
+    public Tensor copy_(Tensor src) {
+        return InPlace.copy(this, src);
     }
 
     // ----- helpers

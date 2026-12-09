@@ -34,6 +34,11 @@ All notable changes to this project are documented here. The format follows
   recorded from PyTorch 2.15 (`products.json`).
 - Autograd: `x.registerHook(g -> ...)` (a `RemovableHandle`), `x.retainGrad()`, `x.isLeaf()`,
   `Torch.enableGrad()`, `Torch.setGradEnabled(on)` (a `GradMode`), `Torch.isGradEnabled()`, as in PyTorch.
+- In-place operations (`InPlace`): `add_`, `sub_`, `mul_`, `div_`, `pow_`, `neg_`, `abs_`, `exp_`, `log_`,
+  `sqrt_`, `relu_`, `sigmoid_`, `tanh_`, `clamp_`, `maskedFill_`, `fill_`, `zero_`, `copy_`, with PyTorch's
+  refusals (a leaf that wants a gradient, a result kind that does not fit) and a version counter (`x.version()`):
+  `backward()` refuses a step whose numbers were changed in place. 50 new cases recorded from PyTorch 2.15
+  (`inplace.json`).
 
 ### Changed
 - Adam and AdamW update the weights in 32-bit floats, with the JDK's vector API when it is there (as PyTorch does

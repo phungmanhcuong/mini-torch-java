@@ -8,9 +8,12 @@ where it behaves differently on purpose.
 - Only the CPU. Four kinds of number: 32-bit floats (the default), 64-bit floats, whole numbers (`INT64`) and
   true/false; no 8-, 16- or 32-bit whole numbers, no 16-bit floats, no complex numbers. The layers, the optimizers
   and the weight files work on 32-bit floats, and the layers take class numbers and token ids as an `int[]`.
-- No operation on tensors changes a tensor's numbers in place (`x.add_(1)` has no twin here). Numbers that exist are changed
-  only by training's own machinery: optimizers, gradient clipping, `backward()` and `zeroGrad()` (gradients), the
-  weight-filling helpers of `Init`, `loadStateDict`, and BatchNorm's running numbers.
+- In-place operations (`x.add_(y)`, `x.clamp_(0, 1)`, `x.copy_(src)`, ...) are there for the common ones, with
+  PyTorch's version check: a tensor that a backward step still needs and that was changed in place is refused at
+  `backward()`. The check is stricter than PyTorch's in one case: an in-place change of a result of an ordinary
+  operation (`y = a.mul(2); y.add_(1)`) is refused at `backward()`, because here every operation may read its own
+  result; change a `clone()` instead, or a tensor made in place. Training's own machinery (optimizers, gradient
+  clipping, `Init`, `loadStateDict`, BatchNorm's running numbers) writes into `data()` and does not count as a change.
 - Gradients of gradients: no (`create_graph`). Tensor hooks: yes, `x.registerHook(g -> ...)`.
 - Every `backward()` adds to the gradients that are there, as in PyTorch, which is why a training loop calls
   `optimizer.zeroGrad()` each step. Unlike PyTorch, a second `backward()` through the same calculation is allowed;
@@ -38,8 +41,9 @@ where it behaves differently on purpose.
 | `x + 2` and `x + 2.0` on whole numbers | INT64 and float32 | the same, by the Java type: `x.add(2)` and `x.add(2.0)` | Java tells an `int` from a `double` the way Python does |
 | `x.data()` on a tensor that is not FLOAT32 | (no twin) | refused; `toDoubleArray()`, `toLongArray()`, `toBooleanArray()` give copies | `data()` is the tensor's own `float[]` |
 | `torch.sin`, `clamp`, `where` and the other operations of `MathOps` on FLOAT32 | float32 loops | 64-bit loops, the result rounded to 32 bits | one loop for every kind; the result is as close or closer, a little slower |
-| `expand`, `slice`, `select`, `narrow`, `split`, `diagonal` | views that share the numbers | copies | no operation changes numbers in place, so a copy reads the same; only `reshape`/`view`/`flatten`/`squeeze`/`unsqueeze`/`detach` share |
+| `expand`, `slice`, `select`, `narrow`, `split`, `diagonal` | views that share the numbers | copies | an in-place change of one does not reach its source; only `reshape`/`view`/`flatten`/`squeeze`/`unsqueeze`/`detach` share |
 | `torch.arange(2, 9, 3)` (whole numbers) | INT64 | `Torch.arange(2, 9, 3)` is FLOAT32; INT64 with `Torch.arange(2, 9, 3, DType.INT64)` | Java passes the numbers as `double`; `Torch.arange(end)` was FLOAT32 already |
+| `y.exp_()` and then `y.mul_(2)` | refused at backward (exp_ keeps its result) | allowed and exact | here an in-place result keeps a copy of its own numbers |
 | `torch.save` | pickle | safetensors | reading a file must never run code |
 | Random numbers | PyTorch's generator | Java's | the same seed gives the same numbers on every run, but not PyTorch's |
 | A softmax share smaller than about e^-87 | a tiny number, down to e^-103 | 0 | the fast e^x works with normal 32-bit numbers only; the gap is below 0.00000000000000000000000000000000000001 |

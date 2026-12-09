@@ -129,7 +129,7 @@ final class Wide {
                     back[from[i]] += g[i];
                 }
                 return new float[][] {back};
-            });
+            }).ownNotRead();
         }
         double[] wide = x.wideData();
         double[] y = new double[from.length];
@@ -142,6 +142,6 @@ final class Wide {
                 back[from[i]] += g[i];
             }
             return new double[][] {back};
-        });
+        }).ownNotRead();
     }
 }

@@ -182,9 +182,9 @@ when the pull request that changes it merges.
 
 | PyTorch | Status | Priority | Notes |
 |---|---|---|---|
-| `add_`, `sub_`, `mul_`, `div_`, `clamp_`, `fill_`, `zero_`, `copy_` and the rest | missing | high | |
-| Version counter: a changed tensor that a gradient still needs is refused | missing | high | |
-| In-place on a leaf that requires a gradient is refused | missing | high | |
+| `add_`, `sub_`, `mul_`, `div_`, `clamp_`, `fill_`, `zero_`, `copy_` and the rest | partial | high | those, and `pow_`, `neg_`, `abs_`, `exp_`, `log_`, `sqrt_`, `relu_`, `sigmoid_`, `tanh_`, `maskedFill_`; no indexed assignment (`x[i] = v`) |
+| Version counter: a changed tensor that a gradient still needs is refused | have | high | `x.version()`; stricter than PyTorch for results of ordinary operations (see differences) |
+| In-place on a leaf that requires a gradient is refused | have | high | allowed inside `noGrad()` |
 
 ---
 [README](../README.md) · [Getting started](getting-started.md) · [PyTorch to Java](pytorch-to-java.md) · [How it works](how-it-works.md) · [Accuracy](accuracy.md) · [Benchmarks](benchmarks.md) · [SmolLM2](smollm2.md) · [Differences](differences.md)
