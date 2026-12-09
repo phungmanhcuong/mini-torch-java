@@ -15,8 +15,10 @@ where it behaves differently on purpose.
   `optimizer.zeroGrad()` each step. Unlike PyTorch, a second `backward()` through the same calculation is allowed;
   PyTorch refuses it unless you ask it to keep the graph.
 - `Conv2d`: no dilation or groups. `MaxPool2d`: square kernels, no ceil mode. `LayerNorm`: over the last axis only.
-- Losses give the mean (no `reduction="sum"` or `"none"`). `SGD` has no dampening and no Nesterov momentum; `Adam`
-  has no amsgrad.
+- Losses give the mean (no `reduction="sum"` or `"none"`).
+- Optimizers: no `step(closure)`, and none of PyTorch's speed switches (`foreach`, `fused`, `capturable`,
+  `differentiable`). In a group's settings and in `stateDict()`, PyTorch's pair `betas` is two numbers, `beta1` and
+  `beta2`; the `state` part of `stateDict()` is a list with one map per weight (PyTorch: a dict by position).
 - A layer needs at least one channel: `Conv2d` and `BatchNorm2d` refuse 0.
 - Starting weights use Java's random numbers. A seed gives the same weights on every run, but not the weights
   PyTorch makes from that seed. To start from the same weights, load them from a file.

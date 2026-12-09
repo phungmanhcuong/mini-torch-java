@@ -1,20 +1,26 @@
 package minitorch.optim;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import minitorch.nn.Parameter;
 
 /**
  * The simplest rule: weight = weight - lr * gradient (PyTorch: {@code torch.optim.SGD}).
  *
- * <p>With momentum, the step follows a running sum of gradients, velocity = momentum * velocity + gradient, so
- * steps in a steady direction grow and steps that flip sign cancel. With weight decay, weightDecay * weight is added
- * to the gradient first, which pulls every weight toward 0. Not supported: dampening, Nesterov momentum.
+ * <p>With momentum, the step follows a running sum of gradients,
+ * velocity = momentum * velocity + (1 - dampening) * gradient, so steps in a steady direction grow and steps that
+ * flip sign cancel. With Nesterov momentum the step is gradient + momentum * velocity: it looks one step ahead.
+ * With weight decay, weightDecay * weight is added to the gradient first, which pulls every weight toward 0.
+ * The settings of a group, by PyTorch's names: lr, momentum, dampening, weight_decay, nesterov, maximize.
  */
 public class SGD extends Optimizer {
-    private final double momentum;
-    private final double weightDecay;
-    private final float[][] velocity;
+    private static final String MOMENTUM = "momentum";
+    private static final String DAMPENING = "dampening";
+    private static final String WEIGHT_DECAY = "weight_decay";
+    private static final String NESTEROV = "nesterov";
+    private static final String BUFFER = "momentum_buffer";
 
     /** PyTorch's default learning rate: 0.001. */
     public SGD(List<Parameter> parameters) {
@@ -29,40 +35,56 @@ public class SGD extends Optimizer {
         this(parameters, lr, momentum, 0.0);
     }
 
-    /** Mind the order: PyTorch has dampening between momentum and weight decay; here there is no dampening. */
+    /** Mind the order: PyTorch has dampening between momentum and weight decay; this form has no dampening. */
     public SGD(List<Parameter> parameters, double lr, double momentum, double weightDecay) {
-        super(parameters, lr);
+        this(parameters, lr, momentum, 0.0, weightDecay, false);
+    }
+
+    /** Every setting, in PyTorch's order. Nesterov momentum needs a momentum above 0 and no dampening. */
+    public SGD(List<Parameter> parameters, double lr, double momentum, double dampening, double weightDecay,
+               boolean nesterov) {
+        super(parameters, lr, defaults(momentum, dampening, weightDecay, nesterov));
+    }
+
+    private static Map<String, Object> defaults(double momentum, double dampening, double weightDecay,
+                                                boolean nesterov) {
         if (!(momentum >= 0) || !(weightDecay >= 0)) {
             throw new IllegalArgumentException("momentum and weight decay cannot be negative: " + momentum + ", "
                                                + weightDecay);
         }
-        this.momentum = momentum;
-        this.weightDecay = weightDecay;
-        this.velocity = new float[this.parameters.size()][];
+        if (nesterov && (momentum <= 0 || dampening != 0)) {
+            throw new IllegalArgumentException("Nesterov momentum needs a momentum above 0 and no dampening; got "
+                                               + momentum + " and " + dampening);
+        }
+        Map<String, Object> defaults = new LinkedHashMap<>();
+        defaults.put(MOMENTUM, momentum);
+        defaults.put(DAMPENING, dampening);
+        defaults.put(WEIGHT_DECAY, weightDecay);
+        defaults.put(NESTEROV, nesterov);
+        return defaults;
     }
 
     @Override
     public void step() {
-        for (int p = 0; p < parameters.size(); p++) {
-            Parameter parameter = parameters.get(p);
-            if (parameter.grad() == null) {
-                continue;
-            }
-            float[] w = parameter.data();
-            float[] g = parameter.grad().data();
-            boolean first = velocity[p] == null;
-            if (momentum != 0.0 && first) {
-                velocity[p] = new float[w.length];
-            }
+        eachWithGradient((group, w, g, state) -> {
+            double rate = group.lr();
+            double momentum = group.get(MOMENTUM);
+            double fresh = 1.0 - group.get(DAMPENING);
+            double weightDecay = group.get(WEIGHT_DECAY);
+            boolean nesterov = group.flag(NESTEROV);
+            boolean first = momentum != 0.0 && !state.containsKey(BUFFER);
+            float[] velocity = momentum != 0.0 ? buffer(state, BUFFER, w.length) : null;
             for (int i = 0; i < w.length; i++) {
                 // weight decay is skipped at 0, so that an infinite weight times 0 does not make a NaN
                 double slope = weightDecay != 0.0 ? g[i] + weightDecay * w[i] : g[i];
-                if (momentum != 0.0) {
-                    slope = first ? slope : momentum * velocity[p][i] + slope;  // the first velocity is the gradient (with its decay)
-                    velocity[p][i] = (float) slope;
+                if (velocity != null) {
+                    // the first velocity is the gradient (with its decay), without dampening
+                    double kept = first ? slope : momentum * velocity[i] + fresh * slope;
+                    velocity[i] = (float) kept;
+                    slope = nesterov ? slope + momentum * kept : kept;
                 }
-                w[i] = (float) (w[i] - lr * slope);
+                w[i] = (float) (w[i] - rate * slope);
             }
-        }
+        });
     }
 }

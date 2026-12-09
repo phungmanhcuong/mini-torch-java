@@ -24,6 +24,11 @@ public class AdamW extends Adam {
         super(parameters, lr, beta1, beta2, eps, weightDecay);
     }
 
+    public AdamW(List<Parameter> parameters, double lr, double beta1, double beta2, double eps, double weightDecay,
+                 boolean amsgrad) {
+        super(parameters, lr, beta1, beta2, eps, weightDecay, amsgrad);
+    }
+
     @Override
     protected boolean decoupled() {
         return true;

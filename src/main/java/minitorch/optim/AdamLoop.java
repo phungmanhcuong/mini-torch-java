@@ -41,4 +41,20 @@ record AdamLoop(float decay, float keep, float beta1, float rest1, float beta2, 
             w[i] = w[i] * keep - size * mean / ((float) Math.sqrt(square) + eps);
         }
     }
+
+    /**
+     * The amsgrad form: the step divides by the square root of the biggest v this weight has had ({@code max}), not
+     * of its v now. The same folding of the bias corrections holds.
+     */
+    void withBiggest(float[] w, float[] g, float[] m, float[] v, float[] max, int start, int end) {
+        for (int i = start; i < end; i++) {
+            float slope = decay == 0f ? g[i] : g[i] + decay * w[i];
+            float mean = beta1 * m[i] + rest1 * slope;
+            float square = beta2 * v[i] + rest2 * slope * slope;
+            m[i] = mean;
+            v[i] = square;
+            max[i] = Math.max(max[i], square);
+            w[i] = w[i] * keep - size * mean / ((float) Math.sqrt(max[i]) + eps);
+        }
+    }
 }
