@@ -22,6 +22,9 @@ where it behaves differently on purpose.
 - Optimizers: no `step(closure)`, and none of PyTorch's speed switches (`foreach`, `fused`, `capturable`,
   `differentiable`). In a group's settings and in `stateDict()`, PyTorch's pair `betas` is two numbers, `beta1` and
   `beta2`; the `state` part of `stateDict()` is a list with one map per weight (PyTorch: a dict by position).
+- Learning-rate schedules: no `step(epoch)` and no `last_epoch` argument (resume with `loadStateDict`); a
+  schedule's `stateDict()` holds its counters and rates, not its own settings; `ReduceLROnPlateau` takes one lowest
+  rate for all groups; `OneCycleLR` takes the number of steps, not epochs and steps per epoch. No `CyclicLR`.
 - A layer needs at least one channel: `Conv2d` and `BatchNorm2d` refuse 0.
 - Starting weights use Java's random numbers. A seed gives the same weights on every run, but not the weights
   PyTorch makes from that seed. To start from the same weights, load them from a file.
@@ -33,6 +36,8 @@ where it behaves differently on purpose.
 |---|---|---|---|
 | A second `backward()` on the same result | refused unless `retain_graph=True` | allowed; the gradients add up | simpler, and nothing is freed behind your back |
 | An optimizer given the same weight twice | a warning | refused | the weight would be moved twice per step |
+| A group added to the optimizer after a schedule was made | works for some schedules, fails for others | refused at the schedule's next step | the schedule has no starting rate for it |
+| `OneCycleLR` stepped past its last step | `ValueError` | `IllegalStateException` | the same refusal, Java's name |
 | `Conv2d` or `BatchNorm2d` with 0 channels | fails when used | refused when made | the mistake shows up where it was made |
 | `x.squeeze()` and `x.t()` with nothing to change | a new view object | the same tensor | numbers and gradients are the same |
 | `x.max(dim)`, `x.min(dim)` | values and places | values; both from `x.maxWithIndices(dim, keepDim)` (a `ValuesIndices`) | Java has no tuples, and `max(dim)` already gave the values |

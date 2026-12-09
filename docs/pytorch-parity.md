@@ -357,21 +357,26 @@ must have PyTorch's weights after every step (within 1 part in 100,000) and PyTo
 
 ### Learning-rate schedules (`torch.optim.lr_scheduler`)
 
+Checked on an optimizer with two groups: every group's rate, `get_last_lr()` and momentum when the schedule is
+made and after each of 14 steps (30 cases, within 1 part in a million million), four training runs with a schedule
+weight by weight, and a stopped and resumed schedule against an unbroken one.
+
 | PyTorch | At 0.3.1 | Now | Priority |
 |---|---|---|---|
 | `StepLR` | yes (no `get_last_lr`, no state) | yes | 1 |
-| `get_last_lr()`, `state_dict()`, `load_state_dict()`, `last_epoch` | no | no | 1 |
-| `MultiStepLR` | no | no | 1 |
-| `ExponentialLR` | no | no | 1 |
-| `CosineAnnealingLR` | no | no | 1 |
-| `CosineAnnealingWarmRestarts` | no | no | 2 |
-| `LinearLR` (warm-up) | no | no | 1 |
-| `ConstantLR` | no | no | 2 |
-| `LambdaLR` | no | no | 1 |
-| `OneCycleLR` (also moves the momentum) | no | no | 1 |
-| `ReduceLROnPlateau` | no | no | 1 |
-| `SequentialLR`, `ChainedScheduler` | no | no | 1 |
-| `MultiplicativeLR`, `PolynomialLR` | no | no | 3 |
+| `get_last_lr()`, `state_dict()`, `load_state_dict()`, `last_epoch` | no | yes: `getLastLr()`, `stateDict()`, `loadStateDict()`, `lastEpoch()`; the state holds counters and rates, not the schedule's own settings | 1 |
+| `MultiStepLR` | no | yes | 1 |
+| `ExponentialLR` | no | yes | 1 |
+| `CosineAnnealingLR` | no | yes | 1 |
+| `CosineAnnealingWarmRestarts` | no | yes (whole epochs only) | 2 |
+| `LinearLR` (warm-up) | no | yes | 1 |
+| `ConstantLR` | no | yes | 2 |
+| `LambdaLR` | no | yes (one function, or one per group) | 1 |
+| `OneCycleLR` (also moves the momentum) | no | yes: cos and linear, three phases, momentum or beta1, a highest rate per group | 1 |
+| `ReduceLROnPlateau` | no | yes: `step(value)`; one lowest rate for all groups | 1 |
+| `SequentialLR`, `ChainedScheduler` | no | yes | 1 |
+| `MultiplicativeLR`, `PolynomialLR` | no | yes | 3 |
+| `step(epoch)` (deprecated in PyTorch), the constructor argument `last_epoch` | no | no: resume with `loadStateDict` | 3 |
 | `CyclicLR` | no | no | 3 |
 
 ### Data (`torch.utils.data`)

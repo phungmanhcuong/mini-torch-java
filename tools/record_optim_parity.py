@@ -63,9 +63,11 @@ def train(name, make, schedule=None, zero_to_none=True):
         loss = loss_of(x, y, w, b)
         loss.backward()
         optimizer.step()
-        if scheduler:
+        if isinstance(scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau):
+            scheduler.step(float(loss.detach()))
+        elif scheduler:
             scheduler.step()
-        losses.append(float(loss))
+        losses.append(float(loss.detach()))
         after.append([box(w), box(b)])
         lrs.append([float(g["lr"]) for g in optimizer.param_groups])
     saved = optimizer.state_dict()
@@ -120,6 +122,105 @@ def optimizers():
     return c
 
 
+# ----- learning-rate schedules (schedulers.json)
+
+EPOCHS = 14
+VALUES = [5.0, 4.0, 3.9999, 4.1, 4.2, 3.0, 3.1, 3.2, 3.3, 3.4, 3.5, 2.0, 2.1, 2.2]  # what ReduceLROnPlateau is told
+
+
+def momentum_of(group):
+    return float(group["betas"][0]) if "betas" in group else float(group.get("momentum", 0.0))
+
+
+def rates(name, make, optimizer="sgd"):
+    """One schedule on an optimizer with two groups (rates 0.1 and 0.05): every group's rate, the schedule's
+    get_last_lr() and every group's momentum (or beta1), when made and after each of 14 steps."""
+    w, b = torch.nn.Parameter(torch.zeros(3, 1)), torch.nn.Parameter(torch.zeros(1))
+    groups = [{"params": [w]}, {"params": [b], "lr": 0.05}]
+    opt = torch.optim.SGD(groups, lr=0.1, momentum=0.9) if optimizer == "sgd" else torch.optim.Adam(groups, lr=0.1)
+    scheduler = make(opt)
+    plateau = isinstance(scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau)
+    lrs, last, momentum = [], [], []
+
+    def note():
+        lrs.append([float(g["lr"]) for g in opt.param_groups])
+        last.append([float(v) for v in scheduler.get_last_lr()])
+        momentum.append([momentum_of(g) for g in opt.param_groups])
+
+    note()
+    for epoch in range(EPOCHS):
+        opt.step()
+        scheduler.step(VALUES[epoch]) if plateau else scheduler.step()
+        note()
+    return {"name": name, "optimizer": optimizer, "lrs": lrs, "last": last, "momentum": momentum,
+            "last_epoch": getattr(scheduler, "last_epoch", None)}
+
+
+def schedulers():
+    s = torch.optim.lr_scheduler
+    c = []
+    add = lambda *a, **k: c.append(rates(*a, **k))
+    add("step", lambda o: s.StepLR(o, step_size=3, gamma=0.5))
+    add("multistep", lambda o: s.MultiStepLR(o, milestones=[2, 5, 5, 9], gamma=0.5))
+    add("constant", lambda o: s.ConstantLR(o, factor=0.25, total_iters=4))
+    add("constant_default", lambda o: s.ConstantLR(o))
+    add("linear", lambda o: s.LinearLR(o, start_factor=0.1, end_factor=1.0, total_iters=6))
+    add("linear_default", lambda o: s.LinearLR(o))
+    add("linear_down", lambda o: s.LinearLR(o, start_factor=1.0, end_factor=0.2, total_iters=20))
+    add("exponential", lambda o: s.ExponentialLR(o, gamma=0.9))
+    add("cosine", lambda o: s.CosineAnnealingLR(o, T_max=5))
+    add("cosine_eta_min", lambda o: s.CosineAnnealingLR(o, T_max=20, eta_min=0.01))
+    add("warm_restarts", lambda o: s.CosineAnnealingWarmRestarts(o, T_0=4))
+    add("warm_restarts_longer", lambda o: s.CosineAnnealingWarmRestarts(o, T_0=3, T_mult=2, eta_min=0.001))
+    add("lambda", lambda o: s.LambdaLR(o, lambda epoch: 0.9 ** epoch))
+    add("lambda_per_group", lambda o: s.LambdaLR(o, [lambda epoch: 1.0 / (1 + epoch), lambda epoch: 0.5]))
+    add("multiplicative", lambda o: s.MultiplicativeLR(o, lambda epoch: 0.95 if epoch % 2 else 0.5))
+    add("polynomial", lambda o: s.PolynomialLR(o, total_iters=6, power=2.0))
+    add("polynomial_default", lambda o: s.PolynomialLR(o))
+    add("onecycle", lambda o: s.OneCycleLR(o, max_lr=1.0, total_steps=14))
+    add("onecycle_adam", lambda o: s.OneCycleLR(o, max_lr=[0.5, 0.2], total_steps=20, pct_start=0.4,
+                                                anneal_strategy="linear", base_momentum=0.7, max_momentum=0.9,
+                                                div_factor=10.0, final_div_factor=100.0, three_phase=True),
+        optimizer="adam")
+    add("onecycle_three_phase", lambda o: s.OneCycleLR(o, max_lr=1.0, total_steps=14, three_phase=True))
+    add("onecycle_fixed_momentum", lambda o: s.OneCycleLR(o, max_lr=1.0, total_steps=30, cycle_momentum=False),
+        optimizer="adam")
+    add("plateau", lambda o: s.ReduceLROnPlateau(o, patience=1))
+    add("plateau_max", lambda o: s.ReduceLROnPlateau(o, mode="max", factor=0.5, patience=2, threshold=0.5,
+                                                    threshold_mode="abs", cooldown=2, min_lr=0.02, eps=1e-8))
+    add("plateau_abs", lambda o: s.ReduceLROnPlateau(o, mode="min", factor=0.3, patience=0, threshold=0.01,
+                                                    threshold_mode="abs", cooldown=1, min_lr=0.0, eps=0.04))
+    add("plateau_max_rel", lambda o: s.ReduceLROnPlateau(o, mode="max", factor=0.5, patience=3))
+    add("sequential", lambda o: s.SequentialLR(o, [s.LinearLR(o, start_factor=0.1, total_iters=4),
+                                                   s.CosineAnnealingLR(o, T_max=10)], milestones=[4]))
+    add("sequential_three", lambda o: s.SequentialLR(o, [s.ConstantLR(o, factor=0.5, total_iters=2),
+                                                         s.ExponentialLR(o, gamma=0.8),
+                                                         s.StepLR(o, step_size=2, gamma=0.1)], milestones=[3, 8]))
+    add("sequential_restarts", lambda o: s.SequentialLR(o, [s.PolynomialLR(o, total_iters=4, power=1.0),
+                                                            s.MultiStepLR(o, milestones=[2, 4], gamma=0.5),
+                                                            s.LambdaLR(o, lambda epoch: 0.9 ** epoch),
+                                                            s.OneCycleLR(o, max_lr=1.0, total_steps=10)],
+                                                    milestones=[3, 8, 11]))
+    add("chained", lambda o: s.ChainedScheduler([s.LinearLR(o, start_factor=0.2, total_iters=5),
+                                                 s.ExponentialLR(o, gamma=0.9)]))
+    add("chained_in_sequential", lambda o: s.SequentialLR(
+        o, [s.ChainedScheduler([s.ConstantLR(o, factor=0.5, total_iters=3), s.StepLR(o, step_size=2, gamma=0.5)]),
+            s.ExponentialLR(o, gamma=0.7)], milestones=[6]))
+    o = torch.optim
+    train_case = lambda *a, **k: c.append(train(*a, **k))
+    train_case("train_sgd_cosine", lambda w, b: o.SGD([w, b], lr=0.1, momentum=0.9),
+               schedule=lambda opt: s.CosineAnnealingLR(opt, T_max=12, eta_min=0.001))
+    train_case("train_adam_onecycle", lambda w, b: o.Adam([w, b], lr=0.01),
+               schedule=lambda opt: s.OneCycleLR(opt, max_lr=0.3, total_steps=12))
+    train_case("train_sgd_warmup", lambda w, b: o.SGD([{"params": [w]}, {"params": [b], "lr": 0.2}], lr=0.1,
+                                                      momentum=0.8, nesterov=True),
+               schedule=lambda opt: s.SequentialLR(opt, [s.LinearLR(opt, start_factor=0.2, total_iters=3),
+                                                         s.StepLR(opt, step_size=3, gamma=0.5)], milestones=[3]))
+    train_case("train_rmsprop_plateau", lambda w, b: o.RMSprop([w, b], lr=0.3),
+               schedule=lambda opt: s.ReduceLROnPlateau(opt, factor=0.5, patience=0))
+    return c
+
+
 def write(name, cases, **more):
     names = [case["name"] for case in cases]
     assert len(names) == len(set(names)), "a case name is used twice"
@@ -133,3 +234,4 @@ if __name__ == "__main__":
     x, y, w0, b0 = problem()
     start = {"x": box(x), "y": box(y), "w": box(w0), "b": box(b0), "steps": STEPS}
     write("optimizers.json", optimizers(), problem=start)
+    write("schedulers.json", schedulers(), values=VALUES)
