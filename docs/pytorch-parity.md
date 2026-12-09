@@ -321,16 +321,21 @@ for the starting weights of every layer.
 Status words: **yes** (there, checked against PyTorch), **partly** (there, with the gap named), **no** (not there).
 Priority: 1 = most training programs need it, 2 = common, 3 = rare.
 
+How it is checked: `tools/record_optim_parity.py` trains one small problem (least squares, 8 examples) in PyTorch
+for 12 steps with each optimizer and writes the weights after every step, and the optimizer's state at the end,
+to `src/test/resources/parity/optim/`. The Java tests start from the same numbers, find their own gradients, and
+must have PyTorch's weights after every step (within 1 part in 100,000) and PyTorch's state at the end.
+
 ### Optimizer base (`torch.optim.Optimizer`)
 
 | PyTorch | At 0.3.1 | Now | Priority |
 |---|---|---|---|
 | `step()`, `zero_grad()` | yes | yes | 1 |
-| `zero_grad(set_to_none=False)`: zeros in place of no gradient | no (always none) | no | 3 |
-| `param_groups` with options per group (`lr`, `weight_decay`, ...) | no: one list, one `lr` | no | 1 |
-| `add_param_group` | no | no | 2 |
-| `state_dict()`, `load_state_dict()` (to stop and resume training) | no | no | 1 |
-| `maximize` | no | no | 3 |
+| `zero_grad(set_to_none=False)`: zeros in place of no gradient | no (always none) | yes: `zeroGrad(false)` | 3 |
+| `param_groups` with options per group (`lr`, `weight_decay`, ...) | no: one list, one `lr` | yes: `paramGroups()`, `ParamGroup` (`betas` is `beta1`, `beta2`) | 1 |
+| `add_param_group` | no | yes: `addParamGroup(parameters, Map.of("lr", 0.1))` | 2 |
+| `state_dict()`, `load_state_dict()` (to stop and resume training) | no | yes: PyTorch's names; a resumed run gives the same weights bit for bit | 1 |
+| `maximize` | no | yes: a group's switch `"maximize"` | 3 |
 | `step(closure)` (needed only by LBFGS) | no | no | 3 |
 | `foreach`, `fused`, `capturable`, `differentiable` (speed and GPU switches) | not needed on the CPU | not needed | - |
 
@@ -339,9 +344,9 @@ Priority: 1 = most training programs need it, 2 = common, 3 = rare.
 | PyTorch | At 0.3.1 | Now | Priority |
 |---|---|---|---|
 | `SGD`: momentum, weight decay | yes | yes | 1 |
-| `SGD`: dampening, Nesterov momentum | no | no | 1 |
+| `SGD`: dampening, Nesterov momentum | no | yes | 1 |
 | `Adam`, `AdamW` (32-bit vector loop) | yes | yes | 1 |
-| `Adam`, `AdamW`: amsgrad | no | no | 2 |
+| `Adam`, `AdamW`: amsgrad | no | yes (plain loop, not the vector one) | 2 |
 | `RMSprop` (momentum, centered) | no | no | 1 |
 | `Adagrad` | no | no | 2 |
 | `Adadelta` | no | no | 2 |

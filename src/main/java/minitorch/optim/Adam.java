@@ -1,6 +1,8 @@
 package minitorch.optim;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import minitorch.Threads;
 import minitorch.nn.Parameter;
@@ -21,16 +23,21 @@ import minitorch.nn.Parameter;
  * is much smaller than eps, eps takes over and the step is only about lr * gradient / eps.
  *
  * <p>With weight decay, weightDecay * weight is added to the gradient first ({@link AdamW} does this differently).
- * Not supported: amsgrad.
+ * With amsgrad, the step divides by the biggest v seen so far, so a weight's step never grows again after a run of
+ * big gradients; that form runs in a plain loop, not the vector one. The settings of a group, by PyTorch's names
+ * (the pair betas is two numbers here): lr, beta1, beta2, eps, weight_decay, amsgrad, maximize.
  */
 public class Adam extends Optimizer {
+    private static final String BETA1 = "beta1";
+    private static final String BETA2 = "beta2";
+    private static final String EPS = "eps";
+    private static final String WEIGHT_DECAY = "weight_decay";
+    private static final String AMSGRAD = "amsgrad";
+
     protected final double beta1;
     protected final double beta2;
     protected final double eps;
     protected final double weightDecay;
-    private final float[][] m;
-    private final float[][] v;
-    private final int[] steps;
 
     /** PyTorch's defaults, the learning rate too: 0.001. */
     public Adam(List<Parameter> parameters) {
@@ -43,20 +50,33 @@ public class Adam extends Optimizer {
     }
 
     public Adam(List<Parameter> parameters, double lr, double beta1, double beta2, double eps, double weightDecay) {
-        super(parameters, lr);
+        this(parameters, lr, beta1, beta2, eps, weightDecay, false);
+    }
+
+    public Adam(List<Parameter> parameters, double lr, double beta1, double beta2, double eps, double weightDecay,
+                boolean amsgrad) {
+        super(parameters, lr, defaults(beta1, beta2, eps, weightDecay, amsgrad));
+        this.beta1 = beta1;
+        this.beta2 = beta2;
+        this.eps = eps;
+        this.weightDecay = weightDecay;
+    }
+
+    private static Map<String, Object> defaults(double beta1, double beta2, double eps, double weightDecay,
+                                                boolean amsgrad) {
         if (!(beta1 >= 0 && beta1 < 1 && beta2 >= 0 && beta2 < 1)) {
             throw new IllegalArgumentException("each beta must be from 0 to below 1: " + beta1 + ", " + beta2);
         }
         if (!(eps >= 0) || !(weightDecay >= 0)) {
             throw new IllegalArgumentException("eps and weight decay cannot be negative: " + eps + ", " + weightDecay);
         }
-        this.beta1 = beta1;
-        this.beta2 = beta2;
-        this.eps = eps;
-        this.weightDecay = weightDecay;
-        this.m = new float[this.parameters.size()][];
-        this.v = new float[this.parameters.size()][];
-        this.steps = new int[this.parameters.size()];
+        Map<String, Object> defaults = new LinkedHashMap<>();
+        defaults.put(BETA1, beta1);
+        defaults.put(BETA2, beta2);
+        defaults.put(EPS, eps);
+        defaults.put(WEIGHT_DECAY, weightDecay);
+        defaults.put(AMSGRAD, amsgrad);
+        return defaults;
     }
 
     /** Whether the decay is applied to the weight itself (AdamW) and not added to the gradient (Adam). */
@@ -66,34 +86,34 @@ public class Adam extends Optimizer {
 
     @Override
     public void step() {
-        for (int p = 0; p < parameters.size(); p++) {
-            Parameter parameter = parameters.get(p);
-            if (parameter.grad() == null) {
-                continue;
+        eachWithGradient((group, w, g, state) -> {
+            // counted per weight: a weight that sat out a step is not corrected as if it had taken it
+            AdamLoop loop = loop(group, count(state));
+            float[] mean = buffer(state, "exp_avg", w.length);
+            float[] meanOfSquares = buffer(state, "exp_avg_sq", w.length);
+            if (group.flag(AMSGRAD)) {
+                float[] biggest = buffer(state, "max_exp_avg_sq", w.length);
+                Threads.parallelFor(w.length, Threads.PIECE,
+                                    (start, end) -> loop.withBiggest(w, g, mean, meanOfSquares, biggest, start, end));
+            } else {
+                // Every weight is updated on its own, so the weights are shared out between the threads.
+                Threads.parallelFor(w.length, Threads.PIECE, (start, end) -> loop.run(w, g, mean, meanOfSquares, start, end));
             }
-            float[] w = parameter.data();
-            float[] g = parameter.grad().data();
-            if (m[p] == null) {
-                m[p] = new float[w.length];
-                v[p] = new float[w.length];
-            }
-            steps[p]++;  // counted per weight: a weight that sat out a step is not corrected as if it had taken it
-            AdamLoop loop = loop(steps[p]);
-            float[] mean = m[p];
-            float[] meanOfSquares = v[p];
-            // Every weight is updated on its own, so the weights are shared out between the threads.
-            Threads.parallelFor(w.length, Threads.PIECE, (start, end) -> loop.run(w, g, mean, meanOfSquares, start, end));
-        }
+        });
     }
 
     /** This step's numbers for the loop, in 32-bit floats; the bias corrections are folded into size and eps. */
-    private AdamLoop loop(int step) {
-        double stepSize = lr / (1.0 - Math.pow(beta1, step));
-        double vScale = Math.sqrt(1.0 - Math.pow(beta2, step));
-        boolean decays = weightDecay != 0.0;  // skipped at 0, as in PyTorch
-        float decay = decays && !decoupled() ? (float) weightDecay : 0f;
-        float keep = decays && decoupled() ? (float) (1.0 - lr * weightDecay) : 1f;  // PyTorch's form, to the letter
-        return new AdamLoop(decay, keep, (float) beta1, (float) (1.0 - beta1), (float) beta2, (float) (1.0 - beta2),
-                            (float) (stepSize * vScale), (float) (eps * vScale));
+    private AdamLoop loop(ParamGroup group, long step) {
+        double rate = group.lr();
+        double b1 = group.get(BETA1);
+        double b2 = group.get(BETA2);
+        double decayRate = group.get(WEIGHT_DECAY);
+        double stepSize = rate / (1.0 - Math.pow(b1, step));
+        double vScale = Math.sqrt(1.0 - Math.pow(b2, step));
+        boolean decays = decayRate != 0.0;  // skipped at 0, as in PyTorch
+        float decay = decays && !decoupled() ? (float) decayRate : 0f;
+        float keep = decays && decoupled() ? (float) (1.0 - rate * decayRate) : 1f;  // PyTorch's form, to the letter
+        return new AdamLoop(decay, keep, (float) b1, (float) (1.0 - b1), (float) b2, (float) (1.0 - b2),
+                            (float) (stepSize * vScale), (float) (group.get(EPS) * vScale));
     }
 }
