@@ -191,7 +191,8 @@ when the pull request that changes it merges.
 
 ## torch.nn
 
-Checked against PyTorch 2.15 (CPU).
+Checked against PyTorch 2.15 (CPU). The values PyTorch gave are recorded by `tools/record_nn.py` in
+`src/test/resources/nn/`; the Java tests read those files and do not need Python.
 
 ### Module
 
@@ -281,18 +282,25 @@ Checked against PyTorch 2.15 (CPU).
 | PyTorch | Here | Before | Now | Notes |
 |---|---|---|---|---|
 | `uniform_`, `normal_`, `constant_` | `Init.uniform`, `Init.normal`, `Init.constant` | yes | yes | |
-| `zeros_`, `ones_` | | no | no | |
-| `xavier_uniform_`, `xavier_normal_` | | no | no | |
-| `kaiming_uniform_`, `kaiming_normal_` | | no | no | |
-| `orthogonal_`, `trunc_normal_` | | no | no | |
+| `zeros_`, `ones_` | `Init.zeros`, `Init.ones` | no | yes | |
+| `xavier_uniform_`, `xavier_normal_` | `Init.xavierUniform`, `Init.xavierNormal` | no | yes | with `gain` |
+| `kaiming_uniform_`, `kaiming_normal_` | `Init.kaimingUniform`, `Init.kaimingNormal` | no | yes | `a`, fan in or fan out, the activation's name |
+| `orthogonal_` | `Init.orthogonal` | no | yes | with `gain` |
+| `trunc_normal_` | `Init.truncNormal` | no | yes | |
+| `calculate_gain` | `Init.calculateGain` | no | yes | |
+| `eye_`, `dirac_`, `sparse_` | | no | no | |
+
+The numbers come from Java's random generator, so they are not PyTorch's numbers one by one; the tests compare how
+60,000 of them are spread (mean, spread, ends, five cut points) with 60,000 from PyTorch, for every function above and
+for the starting weights of every layer.
 
 ### Helpers (`torch.nn.utils`)
 
 | PyTorch | Here | Before | Now | Notes |
 |---|---|---|---|---|
 | `clip_grad_norm_` | `Utils.clipGradNorm` | yes | yes | |
-| `clip_grad_value_` | | no | no | |
-| `parameters_to_vector`, `vector_to_parameters` | | no | no | |
+| `clip_grad_value_` | `Utils.clipGradValue` | no | yes | |
+| `parameters_to_vector`, `vector_to_parameters` | `Utils.parametersToVector`, `Utils.vectorToParameters` | no | yes | |
 
 ---
 [README](../README.md) · [Getting started](getting-started.md) · [PyTorch to Java](pytorch-to-java.md) · [How it works](how-it-works.md) · [Accuracy](accuracy.md) · [Benchmarks](benchmarks.md) · [SmolLM2](smollm2.md) · [Differences](differences.md)
