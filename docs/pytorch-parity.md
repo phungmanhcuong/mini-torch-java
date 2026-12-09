@@ -412,7 +412,7 @@ weight by weight, and a stopped and resumed schedule against an unbroken one.
 | `torch.Generator` (its own stream of random numbers, PyTorch's numbers for a seed) | no | yes: mt19937, `randperm`, `randint`, int64 `random_`, `multinomial` as PyTorch's CPU code; no `randn`/`rand` from it yet | 2 |
 | `clip_grad_norm_` before `optimizer.step()` | yes | yes | 1 |
 | `clip_grad_value_` | no | no | 2 |
-| A full training loop as an example (loader, schedule, clipping, checkpoint; no mixed precision) | partly: `Digits.java` cuts batches by hand | partly | 1 |
+| A full training loop as an example (loader, schedule, clipping, checkpoint; no mixed precision) | partly: `Digits.java` cuts batches by hand | yes: `TrainLoop.java` (stopped and resumed, it ends with the numbers of a run that never stopped) | 1 |
 <!-- optim:end -->
 
 ---

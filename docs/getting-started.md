@@ -18,6 +18,7 @@ start Java with `--add-modules jdk.incubator.vector`. Without that option everyt
 ./run.sh FitLine      # 1: find the line through six points
 ./run.sh Xor          # 2: a network with one hidden layer learns XOR
 ./run.sh Digits       # 3: a small convolutional network reads handwritten digits
+./run.sh TrainLoop run.safetensors   # 5: a whole training program; run it twice, the second goes on from the file
 ```
 
 ```text
@@ -35,6 +36,7 @@ language model, needs weight files: see [SmolLM2](smollm2.md).
 | 2 | [`Xor.java`](../src/main/java/minitorch/examples/Xor.java) | writing a model as a class that extends `Module` |
 | 3 | [`Digits.java`](../src/main/java/minitorch/examples/Digits.java) | convolution, BatchNorm, pooling; training and test mode; saving weights |
 | 4 | [`SmolLm.java`](../src/main/java/minitorch/examples/SmolLm.java) | a 135-million-weight language model from the same operations |
+| 5 | [`TrainLoop.java`](../src/main/java/minitorch/examples/TrainLoop.java) | a whole training program: random split, shuffled batches, AdamW, warm-up and cosine schedule, clipping, a checkpoint to stop and go on |
 
 ## Your first model
 

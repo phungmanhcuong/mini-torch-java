@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -15,6 +16,7 @@ import minitorch.optim.Adam;
 import minitorch.optim.Optimizer;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** The three examples; the digit reader is compared with the same program in real PyTorch (tools/digits_torch.py). */
 class ExamplesTest {
@@ -36,6 +38,18 @@ class ExamplesTest {
         net.eval();
         Digits.right(net, four);
         org.junit.jupiter.api.Assertions.assertFalse(net.isTraining(), "counting leaves the model's mode as it was");
+    }
+
+    @Test
+    void aTrainingRunStoppedAndResumedFromItsCheckpointEndsAsOneThatNeverStopped(@TempDir Path folder) {
+        List<Float> straight = TrainLoop.train(8, null, 8);
+        assertEquals(8, straight.size());
+        assertTrue(straight.get(7) < straight.get(0) / 4, "the validation loss falls: " + straight);
+        Path file = folder.resolve("run.safetensors");
+        List<Float> resumed = new ArrayList<>(TrainLoop.train(8, file, 5));
+        assertEquals(straight.subList(0, 5), resumed);
+        resumed.addAll(TrainLoop.train(8, file, 8));
+        assertEquals(straight, resumed, "the same numbers after stopping at epoch 5 and going on from the file");
     }
 
     @Test
