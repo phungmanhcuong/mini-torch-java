@@ -34,6 +34,7 @@ operators for classes and no named arguments, so `a + b` is `a.add(b)` and optio
 | `torch.arange(0, 1, 0.1)`, `torch.linspace(0, 1, 5)`, `torch.eye(3)`, `torch.zeros_like(x)`, `torch.randint(0, 10, (2, 3))` | `Torch.arange(0, 1, 0.1)`, `Torch.linspace(0, 1, 5)`, `Torch.eye(3)`, `Torch.zerosLike(x)`, `Torch.randint(0, 10, 2, 3)` | `g = torch.Generator().manual_seed(42)` is `new Generator().manualSeed(42)`, given first: `Torch.randn(g, 2, 3)` |
 | `torch.einsum("bij,bjk->bik", a, b)`, `torch.bmm(a, b)`, `a.dot(b)` | `Torch.einsum("bij,bjk->bik", a, b)`, `a.bmm(b)`, `a.dot(b)` | |
 | `h = y.register_hook(lambda g: g * 2)`, `y.retain_grad()`, `with torch.enable_grad():` | `RemovableHandle h = y.registerHook(g -> g.mul(2.0))`, `y.retainGrad()`, `try (var on = Torch.enableGrad()) { ... }` | a hook may return null to keep the gradient |
+| `x.add_(1)`, `x.clamp_(0, 1)`, `x.zero_()`, `x.copy_(y)`, `x._version` | the same names: `x.add_(1)`, ..., `x.version()` | |
 | `torch.autograd.grad(loss, [x, w])` | `Autograd.grad(loss, x, w)` | new tensors; nobody's `.grad` changes |
 | `torch.autograd.gradcheck(f, inputs)` | `Autograd.gradcheck(f, inputs...)` | `f` takes a `Tensor[]`; the inputs are FLOAT64 |
 | `torch.nn.Module`, `Parameter`, `Sequential` | `Module`, `Parameter`, `Sequential` | |

@@ -456,6 +456,68 @@ def products():
     r.write("tensor/products.json")
 
 
+def inplace():
+    """In-place operations on a clone or a buffer, as PyTorch allows them; the gradient flows through each."""
+    r = Recorder(700)
+
+    def on_clone(*steps):
+        def fn(a, *rest):
+            y = a.clone()
+            for step in steps:
+                step(y, *rest)
+            return y
+        return fn
+
+    r.both("add_", on_clone(lambda y, b: y.add_(b)), [randn(2, 3), randn(3)])
+    r.both("add_number", on_clone(lambda y: y.add_(1.5)), [randn(2, 3)])
+    r.both("sub_", on_clone(lambda y, b: y.sub_(b)), [randn(2, 3), randn(2, 1)])
+    r.both("mul_", on_clone(lambda y, b: y.mul_(b)), [randn(2, 3), randn(2, 3)])
+    r.both("mul_number", on_clone(lambda y: y.mul_(-2.0)), [randn(2, 3)])
+    r.both("div_", on_clone(lambda y, b: y.div_(b)), [randn(2, 3), positive(3)])
+    r.both("div_number", on_clone(lambda y: y.div_(4.0)), [randn(3)])
+    r.both("pow_", on_clone(lambda y: y.pow_(3.0)), [randn(2, 3)])
+    r.both("neg_", on_clone(lambda y: y.neg_()), [randn(3)])
+    r.both("abs_", on_clone(lambda y: y.abs_()), [off_zero(3)])
+    r.both("exp_", on_clone(lambda y: y.exp_()), [randn(3)])
+    r.both("log_", on_clone(lambda y: y.log_()), [positive(3)])
+    r.both("sqrt_", on_clone(lambda y: y.sqrt_()), [positive(3)])
+    r.both("relu_", on_clone(lambda y: y.relu_()), [off_zero(2, 3)])
+    r.both("sigmoid_", on_clone(lambda y: y.sigmoid_()), [randn(3)])
+    r.both("tanh_", on_clone(lambda y: y.tanh_()), [randn(3)])
+    r.both("clamp_", on_clone(lambda y: y.clamp_(-0.5, 0.5)), [randn(2, 4)])
+    r.both("masked_fill_", on_clone(lambda y, m: y.masked_fill_(m, 0.25)), [randn(2, 3), bools(3)])
+    r.both("chain", on_clone(lambda y, b: y.mul_(2.0), lambda y, b: y.add_(b), lambda y, b: y.mul_(b),
+                             lambda y, b: y.exp_()), [randn(2, 3), randn(2, 3)])
+    r.both("fill_", lambda a: on_clone(lambda y: y.fill_(2.0))(a) * a, [randn(3)])
+    r.both("zero_", lambda a: on_clone(lambda y: y.zero_())(a) + a, [randn(3)])
+
+    def buffer(a, b):
+        buf = torch.zeros(2, 3, dtype=a.dtype)
+        buf.add_(a)
+        buf.mul_(b)
+        buf.add_(a * 2.0)
+        return buf
+    r.both("buffer", buffer, [randn(2, 3), randn(3)])
+
+    def copy_into(a):
+        y = torch.zeros(2, 3, dtype=a.dtype)
+        y.copy_(a)
+        return y * 3.0
+    r.both("copy_", copy_into, [randn(3)])
+    r.one("copy_float64_into_float32", lambda a: torch.zeros(3).copy_(a), [randn(3)], nudge=False)
+    r.one("copy_float_into_int64", lambda a: torch.zeros(3, dtype=torch.int64).copy_(a.detach()), [randn(3) * 4])
+
+    def whole(a):
+        y = a.clone()
+        y.add_(3)
+        y.mul_(2)
+        y.clamp_(-4, 8)
+        return y
+    r.one("int64_steps", whole, [ints(2, 3)])
+    r.one("float32_add_float64", lambda a, b: on_clone(lambda y, c: y.add_(c))(a, b), [randn(3).float(), randn(3)])
+    r.write("tensor/inplace.json")
+
+
 if __name__ == "__main__":
     dtypes()
     math()
@@ -463,3 +525,4 @@ if __name__ == "__main__":
     reductions()
     creation()
     products()
+    inplace()
