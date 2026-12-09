@@ -1,10 +1,13 @@
 # Parity with PyTorch's CPU eager core
 
 What PyTorch has, and what mini-torch-java has of it. One section per area; each section is kept by the work on
-that area. Status: **have** (PyTorch's behaviour, checked against PyTorch), **partial** (works, with the limits the
-row names), **missing**. Priority: **high** (a normal PyTorch program needs it), **medium**, **low**.
+that area. Tensor operations and autograd: **have** (PyTorch's behaviour, checked against PyTorch), **partial**
+(works, with the limits the row names), **missing**; priority **high** (a normal PyTorch program needs it),
+**medium**, **low**. torch.nn: a row says whether it was here before the parity work started (version 0.3.1) and
+whether it is here now; "yes" means the result and the gradients are checked against real PyTorch, "part" means
+some options are missing (the note says which), "no" means it is not here.
 
-Sections: [Tensor operations and autograd](#tensor-operations-and-autograd).
+Sections: [Tensor operations and autograd](#tensor-operations-and-autograd), [torch.nn](#torchnn).
 
 ## Tensor operations and autograd
 
@@ -185,6 +188,111 @@ when the pull request that changes it merges.
 | `add_`, `sub_`, `mul_`, `div_`, `clamp_`, `fill_`, `zero_`, `copy_` and the rest | have | high | those, and `pow_`, `neg_`, `abs_`, `exp_`, `log_`, `sqrt_`, `relu_`, `sigmoid_`, `tanh_`, `maskedFill_`, `indexCopy_`, `indexAdd_`, `indexFill_` |
 | Version counter: a changed tensor that a gradient still needs is refused | have | high | `x.version()`; stricter than PyTorch for results of ordinary operations (see differences) |
 | In-place on a leaf that requires a gradient is refused | have | high | allowed inside `noGrad()` |
+
+## torch.nn
+
+Checked against PyTorch 2.15 (CPU).
+
+### Module
+
+| PyTorch | Here | Before | Now | Notes |
+|---|---|---|---|---|
+| `parameters()`, `named_parameters()` | `parameters()`, `namedParameters()` | yes | yes | |
+| `children()`, `named_children()` | `children()`, `namedChildren()` | part | yes | |
+| `modules()`, `named_modules()` | `modules()`, `namedModules()` | part | yes | |
+| `buffers()`, `named_buffers()` | `buffers()`, `namedBuffers()` | no | yes | |
+| `train()`, `eval()` | `train()`, `eval()` | yes | yes | |
+| `zero_grad()` | `zeroGrad()` | yes | yes | |
+| `state_dict()` | `stateDict()` | yes | yes | |
+| `load_state_dict(strict=...)` | `loadStateDict(state, strict)` | yes | yes | |
+| `register_buffer` | `registerBuffer` | yes | part | every buffer is saved (no `persistent=False`) |
+| `apply(fn)` | `apply(action)` | no | yes | |
+| `requires_grad_()` | `requiresGrad(wanted)` | no | yes | |
+| hooks, `to()`, `half()`, `double()` | | no | no | one number type, one device |
+
+### Containers
+
+| PyTorch | Here | Before | Now | Notes |
+|---|---|---|---|---|
+| `Sequential` | `Sequential` | yes | yes | `append` is new |
+| `ModuleList` | `ModuleList` | no | yes | |
+| `ModuleDict` | `ModuleDict` | no | yes | |
+| `ParameterList` | `ParameterList` | no | yes | |
+| `ParameterDict` | | no | no | |
+
+### Layers
+
+| PyTorch | Here | Before | Now | Notes |
+|---|---|---|---|---|
+| `Linear` | `Linear` | yes | yes | |
+| `Bilinear` | | no | no | |
+| `Embedding` | `Embedding` | part | part | no `padding_idx` |
+| `Conv1d` | | no | no | |
+| `Conv2d` | `Conv2d` | part | part | stride and padding; no dilation, no groups |
+| `ConvTranspose1d`, `ConvTranspose2d` | | no | no | |
+| `MaxPool2d` | `MaxPool2d` | part | part | square kernels, no dilation, no ceil mode |
+| `MaxPool1d`, `AvgPool1d`, `AvgPool2d` | | no | no | |
+| `AdaptiveAvgPool1d`, `AdaptiveAvgPool2d` | | no | no | |
+| `BatchNorm1d` | | no | no | |
+| `BatchNorm2d` | `BatchNorm2d` | yes | yes | running numbers as in PyTorch |
+| `LayerNorm` | `LayerNorm` | part | part | over the last axis only |
+| `GroupNorm` | | no | no | |
+| `RMSNorm` | `RMSNorm` | yes | yes | |
+| `Dropout` | `Dropout` | yes | yes | |
+| `Flatten` | `Flatten` | part | part | from axis 1 to the end only |
+| `Identity` | `Identity` | no | yes | |
+| `RNN`, `LSTM`, `GRU` | | no | no | |
+| `MultiheadAttention` | | no | no | |
+| `TransformerEncoderLayer` | | no | no | |
+
+### Activations
+
+| PyTorch | Here | Before | Now | Notes |
+|---|---|---|---|---|
+| `ReLU`, `Tanh`, `Sigmoid`, `SiLU` | the same names | yes | yes | |
+| `Softmax`, `LogSoftmax` | `Functional.softmax`, `Functional.logSoftmax` | part | part | functions only, no layer class |
+| `GELU` (exact and tanh) | | no | no | |
+| `LeakyReLU`, `ELU`, `Softplus`, `Mish`, `Hardswish` | | no | no | |
+
+### Functions (`torch.nn.functional`)
+
+| PyTorch | Here | Before | Now | Notes |
+|---|---|---|---|---|
+| `F.linear`, `F.embedding`, `F.layer_norm`, `F.rms_norm`, `F.dropout`, `F.conv2d`, `F.max_pool2d` | `Functional.*` | yes | yes | with the limits of the layers above |
+| `F.scaled_dot_product_attention` | | no | no | |
+| `F.pad` | | no | no | |
+| `F.one_hot` | | no | no | |
+| `F.normalize` | | no | no | |
+
+### Losses
+
+| PyTorch | Here | Before | Now | Notes |
+|---|---|---|---|---|
+| `MSELoss` | `MSELoss` | part | part | mean only |
+| `CrossEntropyLoss` | `CrossEntropyLoss` | part | part | `ignore_index`; no class weights, no label smoothing, mean only |
+| `L1Loss`, `SmoothL1Loss`, `HuberLoss` | | no | no | |
+| `NLLLoss` | | no | no | |
+| `BCELoss`, `BCEWithLogitsLoss` | | no | no | |
+| `KLDivLoss` | | no | no | |
+| `CosineEmbeddingLoss`, `MarginRankingLoss` | | no | no | |
+
+### Starting weights (`torch.nn.init`)
+
+| PyTorch | Here | Before | Now | Notes |
+|---|---|---|---|---|
+| `uniform_`, `normal_`, `constant_` | `Init.uniform`, `Init.normal`, `Init.constant` | yes | yes | |
+| `zeros_`, `ones_` | | no | no | |
+| `xavier_uniform_`, `xavier_normal_` | | no | no | |
+| `kaiming_uniform_`, `kaiming_normal_` | | no | no | |
+| `orthogonal_`, `trunc_normal_` | | no | no | |
+
+### Helpers (`torch.nn.utils`)
+
+| PyTorch | Here | Before | Now | Notes |
+|---|---|---|---|---|
+| `clip_grad_norm_` | `Utils.clipGradNorm` | yes | yes | |
+| `clip_grad_value_` | | no | no | |
+| `parameters_to_vector`, `vector_to_parameters` | | no | no | |
 
 ---
 [README](../README.md) · [Getting started](getting-started.md) · [PyTorch to Java](pytorch-to-java.md) · [How it works](how-it-works.md) · [Accuracy](accuracy.md) · [Benchmarks](benchmarks.md) · [SmolLM2](smollm2.md) · [Differences](differences.md)

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 
 import minitorch.Tensor;
 
@@ -106,6 +107,32 @@ public abstract class Module {
         return copies;
     }
 
+    /** The smaller parts without their names (PyTorch: {@code children()}). */
+    public List<Module> children() {
+        List<Module> found = new ArrayList<>();
+        namedChildren().forEach(entry -> found.add(entry.getValue()));
+        return found;
+    }
+
+    /**
+     * (full name, part) for this part and every part inside it (PyTorch: {@code named_modules()}). This part comes
+     * first, under the empty name; a part of the part {@code block} is "block.name". A part reached twice is listed
+     * once, under its first name.
+     */
+    public List<Map.Entry<String, Module>> namedModules() {
+        List<Map.Entry<String, Module>> found = new ArrayList<>();
+        namedModules("", found, Collections.newSetFromMap(new IdentityHashMap<>()));
+        return found;
+    }
+
+    private void namedModules(String name, List<Map.Entry<String, Module>> found, Set<Module> seen) {
+        if (seen.add(this)) {
+            found.add(Map.entry(name, this));
+            String prefix = name.isEmpty() ? "" : name + ".";
+            children.forEach((childName, child) -> child.namedModules(prefix + childName, found, seen));
+        }
+    }
+
     /** This part and every part inside it, this one first. A part registered under two names is listed once. */
     public List<Module> modules() {
         Set<Module> found = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -152,6 +179,31 @@ public abstract class Module {
         for (Map.Entry<String, Parameter> entry : namedParameters()) {
             found.add(entry.getValue());
         }
+        return found;
+    }
+
+    /**
+     * (full name, buffer) for every buffer: the numbers that are saved with the model but not trained (PyTorch:
+     * {@code named_buffers()}). A buffer that two parts share is listed once, under its first name.
+     */
+    public List<Map.Entry<String, Tensor>> namedBuffers() {
+        Set<Tensor> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<Map.Entry<String, Tensor>> found = new ArrayList<>();
+        for (Map.Entry<String, Module> part : namedModules()) {
+            String prefix = part.getKey().isEmpty() ? "" : part.getKey() + ".";
+            part.getValue().buffers.forEach((name, buffer) -> {
+                if (seen.add(buffer)) {
+                    found.add(Map.entry(prefix + name, buffer));
+                }
+            });
+        }
+        return found;
+    }
+
+    /** Every buffer once (PyTorch: {@code buffers()}). */
+    public List<Tensor> buffers() {
+        List<Tensor> found = new ArrayList<>();
+        namedBuffers().forEach(entry -> found.add(entry.getValue()));
         return found;
     }
 
@@ -235,6 +287,31 @@ public abstract class Module {
 
     public boolean isTraining() {
         return training;
+    }
+
+    /**
+     * Calls {@code action} on every part inside this one, the innermost first, and on this part last; returns this
+     * part (PyTorch: {@code apply(fn)}). The usual use is to give every layer of one kind its starting weights:
+     * {@code model.apply(m -> { if (m instanceof Linear linear) Init.zeros(linear.bias()); })}.
+     */
+    public Module apply(Consumer<Module> action) {
+        for (Module child : children()) {
+            child.apply(action);
+        }
+        action.accept(this);
+        return this;
+    }
+
+    /**
+     * Switches the training of every weight of this part on or off, and returns this part (PyTorch:
+     * {@code requires_grad_(wanted)}). A weight that is switched off collects no gradient, so an optimizer leaves
+     * it as it is: the way to freeze a part of a model.
+     */
+    public Module requiresGrad(boolean wanted) {
+        for (Parameter parameter : parameters()) {
+            parameter.requiresGrad(wanted);
+        }
+        return this;
     }
 
     /** Forgets the gradient of every weight. */
