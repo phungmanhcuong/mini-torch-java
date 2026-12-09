@@ -21,6 +21,10 @@ All notable changes to this project are documented here. The format follows
   `flip`, `roll`, `slice(dim, start, end, step)` with Python's rules, `narrow`, `select` (`x[i]`), `split`, `chunk`,
   `unbind`, `indexSelect` with an INT64 tensor, `gather`, `scatter`, `scatterAdd`, `maskedSelect`, `nonzero`,
   `tril`, `triu`, `diagonal`, `diag`. 109 new cases recorded from PyTorch 2.15 (`shape.json`).
+- Reductions (`Reductions`): `sum` and `mean` over several axes, `var` and `std` with `correction`, `prod`,
+  `logsumexp`, `norm` (any p, infinity, 0), `all`, `any`, `countNonzero`, `amax`, `amin`, `min`, `maxWithIndices`,
+  `minWithIndices` (a `ValuesIndices`), `argmax(dim, keepDim)`, `argmin`, `cumsum`, `cumprod`, `sort`, `argsort`,
+  `topk`. 109 new cases recorded from PyTorch 2.15 (`reductions.json`).
 
 ### Changed
 - Adam and AdamW update the weights in 32-bit floats, with the JDK's vector API when it is there (as PyTorch does
