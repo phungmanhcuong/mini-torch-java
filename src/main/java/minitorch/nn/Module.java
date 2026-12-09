@@ -3,6 +3,7 @@ package minitorch.nn;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,6 +37,7 @@ import minitorch.Tensor;
 public abstract class Module {
     private final Map<String, Parameter> parameters = new LinkedHashMap<>();
     private final Map<String, Tensor> buffers = new LinkedHashMap<>();
+    private final Set<String> notSaved = new HashSet<>();
     private final Map<String, Module> children = new LinkedHashMap<>();
     private boolean training = true;
 
@@ -66,11 +68,23 @@ public abstract class Module {
      * BatchNorm layer, for example. Returns the tensor.
      */
     protected final Tensor registerBuffer(String name, Tensor buffer) {
+        return registerBuffer(name, buffer, true);
+    }
+
+    /**
+     * The same; a buffer that is not {@code persistent} belongs to the module (it is listed by {@link #buffers()})
+     * but is left out of {@link #stateDict()}, so it is neither saved nor expected when loading (PyTorch:
+     * {@code register_buffer(name, tensor, persistent=False)}).
+     */
+    protected final Tensor registerBuffer(String name, Tensor buffer, boolean persistent) {
         free(name, buffers, buffer);
         if (buffer.requiresGrad()) {
             throw new IllegalArgumentException("a buffer is not trained; " + name + " wants a gradient");
         }
         buffers.put(checked(name), buffer);
+        if (!persistent) {
+            notSaved.add(name);
+        }
         return buffer;
     }
 
@@ -220,7 +234,11 @@ public abstract class Module {
 
     private void state(String prefix, Map<String, Tensor> state) {
         parameters.forEach((name, parameter) -> state.put(prefix + name, parameter));
-        buffers.forEach((name, buffer) -> state.put(prefix + name, buffer));
+        buffers.forEach((name, buffer) -> {
+            if (!notSaved.contains(name)) {
+                state.put(prefix + name, buffer);
+            }
+        });
         children.forEach((name, child) -> child.state(prefix + name + ".", state));
     }
 

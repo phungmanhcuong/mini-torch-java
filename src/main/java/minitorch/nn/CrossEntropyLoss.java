@@ -30,12 +30,12 @@ public class CrossEntropyLoss {
         this.labelSmoothing = labelSmoothing;
     }
 
-    /** Scores of shape (rows, classes) and the right class of each row. */
+    /** Scores of shape (rows, classes) or (rows, classes, d1, ...) and the right class of each place. */
     public Tensor forward(Tensor scores, int[] targets) {
         return Functional.crossEntropy(scores, targets, weight, ignoreIndex, reduction, labelSmoothing);
     }
 
-    /** Scores of shape (rows, classes) and, for each row, a probability for every class. */
+    /** Scores and, for each place, a probability for every class: two tensors of one shape. */
     public Tensor forward(Tensor scores, Tensor probabilities) {
         return Functional.crossEntropy(scores, probabilities, weight, reduction, labelSmoothing);
     }

@@ -77,6 +77,13 @@ class LossesTest {
         nll("nll_weight_ignore_sum", true, Reduction.SUM);
         nll("nll_weight_none", true, Reduction.NONE);
 
+        crossEntropy("ce_places", false, -100, Reduction.MEAN, 0.0);
+        crossEntropy("ce_places_weight_smooth_none", true, -100, Reduction.NONE, 0.1);
+        CASES.add("nll_places_sum", recorded -> new Cases.Setup(null, in ->
+            new NLLLoss(null, -100, Reduction.SUM).forward(in.get(0), ints(recorded))));
+        CASES.function("ce_places_probabilities", in -> new CrossEntropyLoss().forward(in.get(0), in.get(1)));
+        CASES.add("ce_places_plain", recorded -> new Cases.Setup(null, in ->
+            Functional.crossEntropy(in.get(0), ints(recorded))));
         CASES.function("bce", in -> new BCELoss().forward(in.get(0), in.get(1)));
         CASES.function("bce_soft_target_sum", in -> new BCELoss(null, Reduction.SUM).forward(in.get(0), in.get(1)));
         CASES.function("bce_weight_none", in -> new BCELoss(in.get(2), Reduction.NONE).forward(in.get(0), in.get(1)));

@@ -208,7 +208,7 @@ differences (the calculation runs in 32-bit floats, the only number type here; t
 | `zero_grad()` | `zeroGrad()` | yes | yes | |
 | `state_dict()` | `stateDict()` | yes | yes | |
 | `load_state_dict(strict=...)` | `loadStateDict(state, strict)` | yes | yes | |
-| `register_buffer` | `registerBuffer` | yes | part | every buffer is saved (no `persistent=False`) |
+| `register_buffer` | `registerBuffer` | yes | yes | with `persistent` |
 | `apply(fn)` | `apply(action)` | no | yes | |
 | `requires_grad_()` | `requiresGrad(wanted)` | no | yes | |
 | hooks, `to()`, `half()`, `double()` | | no | no | one number type, one device |
@@ -275,8 +275,8 @@ differences (the calculation runs in 32-bit floats, the only number type here; t
 |---|---|---|---|---|
 | `MSELoss` | `MSELoss` | part | yes | |
 | `L1Loss`, `SmoothL1Loss`, `HuberLoss` | the same names | no | yes | with `beta` and `delta` |
-| `CrossEntropyLoss` | `CrossEntropyLoss` | part | part | class weights, `ignore_index`, label smoothing, class numbers or probabilities as the target; scores of shape (rows, classes) only |
-| `NLLLoss` | `NLLLoss` | no | part | class weights, `ignore_index`; shape (rows, classes) only |
+| `CrossEntropyLoss` | `CrossEntropyLoss` | part | yes | class weights, `ignore_index`, label smoothing, class numbers or probabilities as the target; scores (rows, classes) or (rows, classes, d1, ...) |
+| `NLLLoss` | `NLLLoss` | no | yes | class weights, `ignore_index`; (rows, classes) or (rows, classes, d1, ...) |
 | `BCELoss`, `BCEWithLogitsLoss` | the same names | no | yes | with `weight` and `pos_weight` |
 | `KLDivLoss` | `KLDivLoss` | no | yes | with `log_target` and "batchmean" |
 | `CosineEmbeddingLoss`, `MarginRankingLoss` | the same names | no | yes | |
