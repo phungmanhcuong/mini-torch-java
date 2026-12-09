@@ -63,7 +63,7 @@ The rest of the speed is in four small classes:
 | Class | What it does for speed |
 |---|---|
 | [`Matrix`](../src/main/java/minitorch/Matrix.java) | reads a table inside an array without copying it, also "turned" (transposed) |
-| [`Rows`](../src/main/java/minitorch/Rows.java), [`VectorRows`](../src/main/java/minitorch/VectorRows.java) | the sums over one row that softmax, cross-entropy and the norms need, several numbers per instruction; its own e^x |
+| [`Rows`](../src/main/java/minitorch/Rows.java), [`VectorRows`](../src/main/java/minitorch/VectorRows.java) | the sums over one row that softmax, cross-entropy and the norms need, and silu, several numbers per instruction; its own e^x |
 | [`Threads`](../src/main/java/minitorch/Threads.java) | shares a loop out between cores; idle helpers stay awake for a moment, so the next loop starts at once |
 
 Measured speeds, and what each of these changed: [benchmarks](benchmarks.md).

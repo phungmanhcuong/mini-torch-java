@@ -19,6 +19,8 @@ PLANTS = [  # (what, file, the right code, the wrong code)
      "if (isTraining()) {", "if (isTraining() || !isTraining()) {"),
     ("a broadcast gradient that adds up the first copy only", "Broadcast.java",
      "                    sums[i] += grad[at + i];", "                    sums[i] += grad[i];"),
+    ("a vector silu gradient without the x * s * (1 - s) part", "VectorRows.java",
+     "        return x.mul(s).mul(rest).add(s);", "        return s;"),
 ]
 
 missed = 0

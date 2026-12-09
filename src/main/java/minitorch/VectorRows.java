@@ -2,6 +2,7 @@ package minitorch;
 
 import jdk.incubator.vector.FloatVector;
 import jdk.incubator.vector.IntVector;
+import jdk.incubator.vector.VectorMask;
 import jdk.incubator.vector.VectorOperators;
 import jdk.incubator.vector.VectorSpecies;
 
@@ -16,7 +17,7 @@ import jdk.incubator.vector.VectorSpecies;
  * write x as n * ln 2 + r with n a whole number and r small (at most 0.35 either way); then e^x = 2^n * e^r, where
  * e^r comes from a short polynomial and 2^n is written straight into the exponent bits of a float. The result is
  * within about one part in ten million of the true value. It is used only for x at or below 0 (softmax takes the
- * biggest score off first); below -87.3, where 2^n no longer fits a normal float, the result is 0.
+ * biggest score off first, silu takes e^-|x|); below -87.3, where 2^n no longer fits a normal float, the result is 0.
  */
 final class VectorRows {
     private static final VectorSpecies<Float> SPECIES = FloatVector.SPECIES_PREFERRED;
@@ -273,5 +274,56 @@ final class VectorRows {
                 sumBias[i] += g[at + i];
             }
         }
+    }
+
+    /**
+     * sigmoid(x) = 1 / (1 + e^-x), from e^-|x| so that e^x is only taken of a number at or below 0: for x below 0 it
+     * is e^x / (1 + e^x), the same value without an overflow.
+     */
+    private static FloatVector sigmoid(FloatVector x) {
+        FloatVector e = exp(x.abs().neg());
+        FloatVector top = FloatVector.broadcast(SPECIES, 1f).blend(e, x.compare(VectorOperators.LT, 0f));
+        return top.div(e.add(1f));
+    }
+
+    /**
+     * y = x * sigmoid(x) for the numbers from start to end. The last few numbers go through the same vector steps
+     * under a mask, so each number gets the same result however the loop is split between threads.
+     */
+    static void silu(float[] x, float[] y, int start, int end) {
+        int i = start;
+        for (int full = end - (end - start) % LANES; i < full; i += LANES) {
+            FloatVector v = FloatVector.fromArray(SPECIES, x, i);
+            v.mul(sigmoid(v)).intoArray(y, i);
+        }
+        if (i < end) {
+            VectorMask<Float> in = SPECIES.indexInRange(i, end);
+            FloatVector v = FloatVector.fromArray(SPECIES, x, i, in);
+            v.mul(sigmoid(v)).intoArray(y, i, in);
+        }
+    }
+
+    /** The gradient of silu: back = g * (s + x * s * (1 - s)) with s = sigmoid(x), for the numbers from start to end. */
+    static void siluBack(float[] g, float[] x, float[] back, int start, int end) {
+        int i = start;
+        for (int full = end - (end - start) % LANES; i < full; i += LANES) {
+            siluSlope(FloatVector.fromArray(SPECIES, x, i)).mul(FloatVector.fromArray(SPECIES, g, i)).intoArray(back, i);
+        }
+        if (i < end) {
+            VectorMask<Float> in = SPECIES.indexInRange(i, end);
+            FloatVector slope = siluSlope(FloatVector.fromArray(SPECIES, x, i, in));
+            slope.mul(FloatVector.fromArray(SPECIES, g, i, in)).intoArray(back, i, in);
+        }
+    }
+
+    /** s + x * s * (1 - s), with 1 - s = sigmoid(-x) worked out from the same e^-|x|, not by a subtraction from 1. */
+    private static FloatVector siluSlope(FloatVector x) {
+        FloatVector e = exp(x.abs().neg());
+        FloatVector one = FloatVector.broadcast(SPECIES, 1f);
+        VectorMask<Float> below = x.compare(VectorOperators.LT, 0f);
+        FloatVector part = one.div(e.add(1f));
+        FloatVector s = one.blend(e, below).mul(part);
+        FloatVector rest = e.blend(one, below).mul(part);
+        return x.mul(s).mul(rest).add(s);
     }
 }

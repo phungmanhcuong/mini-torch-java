@@ -10,6 +10,13 @@ All notable changes to this project are documented here. The format follows
   for float32 weights). One step over 8 million weights: 96.7 ms before, 14.6 ms after on one ARM core. A SmolLM2
   training step (8 threads): 2.03 s before, 1.88 s after (median of 3 turns each). The results match PyTorch's
   within the same tests as before; the last digits of the SmolLM2 losses move by at most 4e-6.
+- `silu` and its gradient run in 32-bit floats with the vector API when it is there, using the same e^x as softmax
+  (`VectorRows`). The last few numbers of a piece go through the same vector steps under a mask, so the result does
+  not depend on the number of threads. silu over 1,572,864 numbers on one ARM core: 77.6 ms before, 9.5 ms after
+  (forward); 136 ms before, 19.6 ms after (forward and backward); middle of 5 turns each. The machine was busy
+  (load 25-36 on 8 cores) during these runs, so the times are slower than on a quiet machine; the gap between the two
+  is far larger than the swing between turns. silu is about 2% of a SmolLM2 training step, so a step gains at most
+  about that much; this was not measured.
 
 ## [0.3.1] - 2026-12-08
 
