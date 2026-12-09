@@ -347,12 +347,12 @@ must have PyTorch's weights after every step (within 1 part in 100,000) and PyTo
 | `SGD`: dampening, Nesterov momentum | no | yes | 1 |
 | `Adam`, `AdamW` (32-bit vector loop) | yes | yes | 1 |
 | `Adam`, `AdamW`: amsgrad | no | yes (plain loop, not the vector one) | 2 |
-| `RMSprop` (momentum, centered) | no | no | 1 |
-| `Adagrad` | no | no | 2 |
-| `Adadelta` | no | no | 2 |
-| `Adamax` | no | no | 2 |
-| `NAdam` | no | no | 2 |
-| `RAdam` | no | no | 2 |
+| `RMSprop` (momentum, centered) | no | yes | 1 |
+| `Adagrad` | no | yes | 2 |
+| `Adadelta` | no | yes | 2 |
+| `Adamax` | no | yes | 2 |
+| `NAdam` (also with decoupled weight decay) | no | yes | 2 |
+| `RAdam` (also with decoupled weight decay) | no | yes | 2 |
 | `ASGD`, `Rprop`, `LBFGS`, `SparseAdam`, `Adafactor` | no | no | 3 |
 
 ### Learning-rate schedules (`torch.optim.lr_scheduler`)

@@ -69,6 +69,27 @@ class OptimParityTest {
             optimizer.addParamGroup(List.of(p.b), Map.of("lr", 0.2));
             return optimizer;
         });
+        OPTIMIZERS.put("rmsprop", p -> new RMSprop(p.both(), 0.05));
+        OPTIMIZERS.put("rmsprop_momentum", p -> new RMSprop(p.both(), 0.02, 0.9, 1e-8, 0.0, 0.8, false));
+        OPTIMIZERS.put("rmsprop_centered", p -> new RMSprop(p.both(), 0.05, 0.99, 1e-8, 0.05, 0.0, true));
+        OPTIMIZERS.put("rmsprop_centered_momentum", p -> new RMSprop(p.both(), 0.02, 0.99, 1e-6, 0.0, 0.5, true));
+        OPTIMIZERS.put("adagrad", p -> new Adagrad(p.both(), 0.3));
+        OPTIMIZERS.put("adagrad_settings", p -> new Adagrad(p.both(), 0.3, 0.1, 0.05, 0.5, 1e-6));
+        OPTIMIZERS.put("adadelta", p -> new Adadelta(p.both()));
+        OPTIMIZERS.put("adadelta_settings", p -> new Adadelta(p.both(), 5.0, 0.8, 1e-4, 0.05));
+        OPTIMIZERS.put("adamax", p -> new Adamax(p.both(), 0.1));
+        OPTIMIZERS.put("adamax_settings", p -> new Adamax(p.both(), 0.1, 0.8, 0.95, 1e-6, 0.1));
+        OPTIMIZERS.put("nadam", p -> new NAdam(p.both(), 0.1));
+        OPTIMIZERS.put("nadam_settings", p -> new NAdam(p.both(), 0.1, 0.8, 0.95, 1e-6, 0.1, 0.05, false));
+        OPTIMIZERS.put("nadam_decoupled", p -> new NAdam(p.both(), 0.1, 0.9, 0.999, 1e-8, 0.1, 4e-3, true));
+        OPTIMIZERS.put("radam", p -> new RAdam(p.both(), 0.05));
+        OPTIMIZERS.put("radam_settings", p -> new RAdam(p.both(), 0.05, 0.8, 0.9, 1e-6, 0.1, false));
+        OPTIMIZERS.put("radam_decoupled", p -> new RAdam(p.both(), 0.05, 0.9, 0.999, 1e-8, 0.1, true));
+        OPTIMIZERS.put("rmsprop_groups", p -> {
+            Optimizer optimizer = new RMSprop(List.of(p.w), 0.05);
+            optimizer.addParamGroup(List.of(p.b), Map.of("lr", 0.1, "centered", true));
+            return optimizer;
+        });
     }
 
     @Test
@@ -212,6 +233,31 @@ class OptimParityTest {
         assertThrows(UnsupportedOperationException.class, () -> optimizer.paramGroups().clear());
         assertThrows(IllegalArgumentException.class, () -> new SGD(List.of(a), 0.1, 0.0, 0.0, 0.0, true));
         assertThrows(IllegalArgumentException.class, () -> new SGD(List.of(a), 0.1, 0.9, 0.1, 0.0, true));
+    }
+
+    /** PyTorch's default rates, and the settings each one refuses. */
+    @Test
+    void theNewOptimizersHavePyTorchsDefaultsAndRefuseWrongSettings() {
+        List<Parameter> p = List.of(new Parameter(Tensor.zeros(1)));
+        assertEquals(1e-2, new RMSprop(p).lr());
+        assertEquals(1e-2, new Adagrad(p).lr());
+        assertEquals(1.0, new Adadelta(p).lr());
+        assertEquals(2e-3, new Adamax(p).lr());
+        assertEquals(2e-3, new NAdam(p).lr());
+        assertEquals(1e-3, new RAdam(p).lr());
+        assertEquals(4e-3, new NAdam(p).paramGroups().get(0).get("momentum_decay"));
+        assertEquals(1e-10, new Adagrad(p).paramGroups().get(0).get("eps"));
+        assertThrows(IllegalArgumentException.class, () -> new RMSprop(p, 0.1, -0.5, 1e-8, 0.0, 0.0, false));
+        assertThrows(IllegalArgumentException.class, () -> new RMSprop(p, 0.1, 0.9, 1e-8, 0.0, -1.0, false));
+        assertThrows(IllegalArgumentException.class, () -> new Adagrad(p, 0.1, -1.0, 0.0, 0.0, 1e-10));
+        assertThrows(IllegalArgumentException.class, () -> new Adagrad(p, 0.1, 0.0, 0.0, -1.0, 1e-10));
+        assertThrows(IllegalArgumentException.class, () -> new Adadelta(p, 1.0, 1.5, 1e-6, 0.0));
+        assertThrows(IllegalArgumentException.class, () -> new Adadelta(p, 1.0, 0.9, -1e-6, 0.0));
+        assertThrows(IllegalArgumentException.class, () -> new Adamax(p, 0.1, 1.0, 0.999, 1e-8, 0.0));
+        assertThrows(IllegalArgumentException.class, () -> new Adamax(p, 0.1, 0.9, 0.999, 1e-8, -1.0));
+        assertThrows(IllegalArgumentException.class, () -> new NAdam(p, 0.1, 0.9, 0.999, 1e-8, 0.0, -1.0, false));
+        assertThrows(IllegalArgumentException.class, () -> new RAdam(p, 0.1, 0.9, 1.0, 1e-8, 0.0, false));
+        assertThrows(IllegalArgumentException.class, () -> new RAdam(p, -0.1));
     }
 
     @Test
