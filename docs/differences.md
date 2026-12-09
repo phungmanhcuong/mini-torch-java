@@ -37,6 +37,7 @@ where it behaves differently on purpose.
 | `x.float()`, `x.double()`, `x.long()` | methods | `x.to(DType.FLOAT32)`, ... | `float`, `double` and `long` are Java keywords |
 | `x + 2` and `x + 2.0` on whole numbers | INT64 and float32 | the same, by the Java type: `x.add(2)` and `x.add(2.0)` | Java tells an `int` from a `double` the way Python does |
 | `x.data()` on a tensor that is not FLOAT32 | (no twin) | refused; `toDoubleArray()`, `toLongArray()`, `toBooleanArray()` give copies | `data()` is the tensor's own `float[]` |
+| `torch.sin`, `clamp`, `where` and the other operations of `MathOps` on FLOAT32 | float32 loops | 64-bit loops, the result rounded to 32 bits | one loop for every kind; the result is as close or closer, a little slower |
 | `torch.save` | pickle | safetensors | reading a file must never run code |
 | Random numbers | PyTorch's generator | Java's | the same seed gives the same numbers on every run, but not PyTorch's |
 | A softmax share smaller than about e^-87 | a tiny number, down to e^-103 | 0 | the fast e^x works with normal 32-bit numbers only; the gap is below 0.00000000000000000000000000000000000001 |

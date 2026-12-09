@@ -62,9 +62,9 @@ when the pull request that changes it merges.
 | `gather` | missing | high | |
 | `scatter`, `scatter_add` | missing | high | |
 | `index_select` | have | high | the index is an `int[]` |
-| `masked_fill` | missing | high | |
+| `masked_fill` | have | high | `x.maskedFill(mask, value)`; the mask is BOOL and broadcasts |
 | `masked_select`, `nonzero` | missing | medium | |
-| `where` | missing | high | |
+| `where` | have | high | `Torch.where(condition, a, b)`, `a.where(condition, b or number)` |
 | `tril`, `triu` | missing | high | |
 | `roll`, `flip` | missing | high | |
 | `movedim`, `swapaxes` | missing | medium | |
@@ -91,7 +91,7 @@ when the pull request that changes it merges.
 |---|---|---|---|
 | In `+ - * /` | have | high | |
 | In `matmul` (the axes in front) | have | high | |
-| In comparisons, `where`, `masked_fill`, `pow`, `maximum`, `lerp` and the rest | missing | high | the operations themselves are missing |
+| In comparisons, `where`, `masked_fill`, `pow`, `maximum`, `lerp` and the rest | have | high | |
 | `torch.broadcast_tensors`, `broadcast_shapes` | missing | low | `Shape.broadcast` gives the shape |
 
 ### Number-by-number math
@@ -100,23 +100,23 @@ when the pull request that changes it merges.
 |---|---|---|---|
 | `add`, `sub`, `mul`, `div`, `neg` | have | high | tensor or plain number |
 | `pow(number)` | have | high | |
-| `pow(tensor)`, `number ** tensor` | missing | high | |
+| `pow(tensor)`, `number ** tensor` | have | high | `x.pow(tensor)`, `Torch.pow(2.0, x)` |
 | `exp`, `log`, `sqrt`, `abs`, `tanh`, `sigmoid`, `relu`, `silu` | have | high | |
-| `log2`, `log10`, `log1p`, `expm1`, `exp2` | missing | high | |
-| `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `asinh`, `acosh`, `atanh` | missing | high | |
-| `atan2`, `hypot` | missing | medium | |
-| `rsqrt`, `reciprocal`, `square` | missing | high | |
-| `floor`, `ceil`, `round`, `trunc`, `frac` | missing | high | |
-| `sign`, `sgn` | missing | high | |
-| `clamp`, `clip` | missing | high | |
-| `maximum`, `minimum`, `fmax`, `fmin` | missing | high | |
-| `lerp` | missing | high | |
-| `fmod`, `remainder`, `floor_divide` | missing | medium | |
-| `erf`, `erfc`, `erfinv`, `lgamma`, `digamma` | missing | medium | `erf` is what an exact GELU needs |
-| `eq`, `ne`, `lt`, `le`, `gt`, `ge` | missing | high | |
-| `logical_and`, `logical_or`, `logical_not`, `logical_xor` | missing | high | |
-| `isnan`, `isinf`, `isfinite`, `nan_to_num` | missing | high | |
-| `torch.equal`, `allclose`, `isclose` | missing | high | |
+| `log2`, `log10`, `log1p`, `expm1`, `exp2` | have | high | these and the rows below run plain 64-bit loops, FLOAT32 too |
+| `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `asinh`, `acosh`, `atanh` | have | high | |
+| `atan2`, `hypot` | have | medium | |
+| `rsqrt`, `reciprocal`, `square` | have | high | |
+| `floor`, `ceil`, `round`, `trunc`, `frac` | have | high | `round` to even; no `decimals` |
+| `sign`, `sgn` | have | high | `sign`; `sgn` is the same for real numbers |
+| `clamp`, `clip` | have | high | `clamp(min, max)`, `clampMin`, `clampMax` with numbers; no tensor bounds |
+| `maximum`, `minimum`, `fmax`, `fmin` | partial | high | `maximum`, `minimum`; no `fmax`, `fmin` |
+| `lerp` | have | high | weight a number or a tensor |
+| `fmod`, `remainder`, `floor_divide` | have | medium | tensor divisors |
+| `erf`, `erfc`, `erfinv`, `lgamma`, `digamma` | partial | medium | `erf`, `erfc` |
+| `eq`, `ne`, `lt`, `le`, `gt`, `ge` | have | high | a tensor or a number; BOOL result |
+| `logical_and`, `logical_or`, `logical_not`, `logical_xor` | have | high | |
+| `isnan`, `isinf`, `isfinite`, `nan_to_num` | have | high | |
+| `torch.equal`, `allclose`, `isclose` | have | high | |
 | Bit operations (`bitwise_and`, shifts) | missing | low | |
 | `softmax`, `log_softmax` | have | high | |
 

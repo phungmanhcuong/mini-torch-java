@@ -11,6 +11,11 @@ All notable changes to this project are documented here. The format follows
   keep their fast loops; the other kinds run plain 64-bit loops (`Wide`). `Autograd.grad` and `Autograd.gradcheck`
   (central differences in 64 bits). 171 new cases recorded from PyTorch 2.15 (`tools/record_tensor_fixtures.py`).
   What PyTorch has and what is here, row by row: [docs/pytorch-parity.md](docs/pytorch-parity.md).
+- Math number by number on every kind, with gradients: `log2`, `log10`, `log1p`, `expm1`, `exp2`, the trigonometric
+  and hyperbolic functions, `rsqrt`, `reciprocal`, `square`, `erf`, `erfc`, `floor`, `ceil`, `round`, `trunc`,
+  `frac`, `sign`, `nanToNum`, `clamp`, `pow(tensor)`, `maximum`, `minimum`, `atan2`, `hypot`, `fmod`,
+  `remainder`, `floorDivide`, `lerp`; comparisons and logic (`eq` ... `ge`, `logicalAnd` ..., `isnan`, `isclose`,
+  `allclose`, `equal`); `Torch.where` and `maskedFill`. 213 new cases recorded from PyTorch 2.15 (`math.json`).
 
 ### Changed
 - Adam and AdamW update the weights in 32-bit floats, with the JDK's vector API when it is there (as PyTorch does

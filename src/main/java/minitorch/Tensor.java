@@ -1589,6 +1589,350 @@ public class Tensor {
         return top;
     }
 
+    // ----- more math, number by number (MathOps); these run the plain loops for every kind, FLOAT32 too
+
+    /** The logarithm to the base 2. */
+    public Tensor log2() {
+        return MathOps.log2(this);
+    }
+
+    /** The logarithm to the base 10. */
+    public Tensor log10() {
+        return MathOps.log10(this);
+    }
+
+    /** log(1 + x), exact for a small x. */
+    public Tensor log1p() {
+        return MathOps.log1p(this);
+    }
+
+    /** e^x - 1, exact for a small x. */
+    public Tensor expm1() {
+        return MathOps.expm1(this);
+    }
+
+    /** 2 to the power x. */
+    public Tensor exp2() {
+        return MathOps.exp2(this);
+    }
+
+    public Tensor sin() {
+        return MathOps.sin(this);
+    }
+
+    public Tensor cos() {
+        return MathOps.cos(this);
+    }
+
+    public Tensor tan() {
+        return MathOps.tan(this);
+    }
+
+    public Tensor asin() {
+        return MathOps.asin(this);
+    }
+
+    public Tensor acos() {
+        return MathOps.acos(this);
+    }
+
+    public Tensor atan() {
+        return MathOps.atan(this);
+    }
+
+    public Tensor sinh() {
+        return MathOps.sinh(this);
+    }
+
+    public Tensor cosh() {
+        return MathOps.cosh(this);
+    }
+
+    /** The inverse of sinh. */
+    public Tensor asinh() {
+        return MathOps.asinh(this);
+    }
+
+    /** The inverse of cosh, for x of 1 or more. */
+    public Tensor acosh() {
+        return MathOps.acosh(this);
+    }
+
+    /** The inverse of tanh, for x between -1 and 1. */
+    public Tensor atanh() {
+        return MathOps.atanh(this);
+    }
+
+    /** 1 / sqrt(x). */
+    public Tensor rsqrt() {
+        return MathOps.rsqrt(this);
+    }
+
+    /** 1 / x. */
+    public Tensor reciprocal() {
+        return MathOps.reciprocal(this);
+    }
+
+    /** The error function, 2 / sqrt(pi) times the integral of e^(-t^2) from 0 to x: what an exact GELU needs. */
+    public Tensor erf() {
+        return MathOps.erf(this);
+    }
+
+    /** 1 - erf(x), exact where it is tiny. */
+    public Tensor erfc() {
+        return MathOps.erfc(this);
+    }
+
+    /** x times x; whole numbers stay whole. */
+    public Tensor square() {
+        return MathOps.square(this);
+    }
+
+    /** Rounded down to a whole number. The gradient is 0, as in PyTorch. */
+    public Tensor floor() {
+        return MathOps.step(this, "floor", Math::floor);
+    }
+
+    /** Rounded up to a whole number. */
+    public Tensor ceil() {
+        return MathOps.step(this, "ceil", Math::ceil);
+    }
+
+    /** Rounded to the nearest whole number; a half goes to the even one (2.5 to 2), as in PyTorch. */
+    public Tensor round() {
+        return MathOps.step(this, "round", Math::rint);
+    }
+
+    /** The whole part: rounded toward 0. */
+    public Tensor trunc() {
+        return MathOps.step(this, "trunc", MathOps::trunc);
+    }
+
+    /** The part after the point, with the sign of x: frac(-2.5) is -0.5. */
+    public Tensor frac() {
+        return MathOps.frac(this);
+    }
+
+    /** -1, 0 or 1 by the sign of each number; a NaN gives 0. The gradient is 0. */
+    public Tensor sign() {
+        return MathOps.sign(this);
+    }
+
+    /** NaN becomes 0, and the infinities the biggest and smallest numbers of the kind (PyTorch: nan_to_num). */
+    public Tensor nanToNum() {
+        return MathOps.nanToNum(this, 0.0, MathOps.biggest(dtype), -MathOps.biggest(dtype));
+    }
+
+    public Tensor nanToNum(double nan, double posinf, double neginf) {
+        return MathOps.nanToNum(this, nan, posinf, neginf);
+    }
+
+    /**
+     * Every number brought into min..max (PyTorch: {@code x.clamp(min, max)}). The gradient is 1 strictly inside
+     * and 0 outside and on the two bounds, as in PyTorch 2.15. Whole numbers become FLOAT32 here, and stay whole
+     * with {@link #clamp(long, long)}.
+     */
+    public Tensor clamp(double min, double max) {
+        return MathOps.clamp(this, min, max, false);
+    }
+
+    public Tensor clamp(long min, long max) {
+        return MathOps.clamp(this, min, max, true);
+    }
+
+    /** Every number at least min (PyTorch: {@code x.clamp(min=...)}, {@code x.clamp_min}). */
+    public Tensor clampMin(double min) {
+        return MathOps.clampMin(this, min, false);
+    }
+
+    public Tensor clampMin(long min) {
+        return MathOps.clampMin(this, min, true);
+    }
+
+    /** Every number at most max (PyTorch: {@code x.clamp(max=...)}, {@code x.clamp_max}). */
+    public Tensor clampMax(double max) {
+        return MathOps.clampMax(this, max, false);
+    }
+
+    public Tensor clampMax(long max) {
+        return MathOps.clampMax(this, max, true);
+    }
+
+    /** This tensor to the power of another, number by number, with broadcasting (PyTorch: {@code a ** b}). */
+    public Tensor pow(Tensor exponent) {
+        return MathOps.pow(this, exponent);
+    }
+
+    /** The bigger of each pair, with broadcasting; where the two are equal, each gets half the gradient. */
+    public Tensor maximum(Tensor other) {
+        return MathOps.maximum(this, other);
+    }
+
+    public Tensor minimum(Tensor other) {
+        return MathOps.minimum(this, other);
+    }
+
+    /** The angle of the point (x, y), where this tensor is y (PyTorch: {@code torch.atan2(y, x)}). */
+    public Tensor atan2(Tensor x) {
+        return MathOps.atan2(this, x);
+    }
+
+    /** sqrt(a * a + b * b) without overflow. */
+    public Tensor hypot(Tensor other) {
+        return MathOps.hypot(this, other);
+    }
+
+    /** The rest of the division, with the sign of this tensor, as Java's % (PyTorch: {@code torch.fmod}). */
+    public Tensor fmod(Tensor other) {
+        return MathOps.fmod(this, other);
+    }
+
+    /** The rest of the division, with the sign of the other tensor, as Python's % (PyTorch: {@code a % b}). */
+    public Tensor remainder(Tensor other) {
+        return MathOps.remainder(this, other);
+    }
+
+    /** The division rounded down (PyTorch: {@code a // b}). */
+    public Tensor floorDivide(Tensor other) {
+        return MathOps.floorDivide(this, other);
+    }
+
+    /** this + weight * (end - this) (PyTorch: {@code torch.lerp(start, end, weight)}). */
+    public Tensor lerp(Tensor end, Tensor weight) {
+        return MathOps.lerp(this, end, weight);
+    }
+
+    public Tensor lerp(Tensor end, double weight) {
+        return MathOps.lerp(this, end, Torch.scalar(weight, dtype));
+    }
+
+    // ----- comparisons: a true/false tensor (BOOL), with broadcasting; the other side is a tensor or a number
+
+    /** Where this == other (PyTorch: {@code a == b}). */
+    public Tensor eq(Tensor other) {
+        return MathOps.compare(this, other, (a, b) -> MathOps.flag(a == b));
+    }
+
+    public Tensor eq(double number) {
+        return MathOps.compare(this, number, (a, b) -> MathOps.flag(a == b));
+    }
+
+    /** Where this != other (PyTorch: {@code a != b}). */
+    public Tensor ne(Tensor other) {
+        return MathOps.compare(this, other, (a, b) -> MathOps.flag(a != b));
+    }
+
+    public Tensor ne(double number) {
+        return MathOps.compare(this, number, (a, b) -> MathOps.flag(a != b));
+    }
+
+    /** Where this < other (PyTorch: {@code a < b}). */
+    public Tensor lt(Tensor other) {
+        return MathOps.compare(this, other, (a, b) -> MathOps.flag(a < b));
+    }
+
+    public Tensor lt(double number) {
+        return MathOps.compare(this, number, (a, b) -> MathOps.flag(a < b));
+    }
+
+    /** Where this <= other (PyTorch: {@code a <= b}). */
+    public Tensor le(Tensor other) {
+        return MathOps.compare(this, other, (a, b) -> MathOps.flag(a <= b));
+    }
+
+    public Tensor le(double number) {
+        return MathOps.compare(this, number, (a, b) -> MathOps.flag(a <= b));
+    }
+
+    /** Where this > other (PyTorch: {@code a > b}). */
+    public Tensor gt(Tensor other) {
+        return MathOps.compare(this, other, (a, b) -> MathOps.flag(a > b));
+    }
+
+    public Tensor gt(double number) {
+        return MathOps.compare(this, number, (a, b) -> MathOps.flag(a > b));
+    }
+
+    /** Where this >= other (PyTorch: {@code a >= b}). */
+    public Tensor ge(Tensor other) {
+        return MathOps.compare(this, other, (a, b) -> MathOps.flag(a >= b));
+    }
+
+    public Tensor ge(double number) {
+        return MathOps.compare(this, number, (a, b) -> MathOps.flag(a >= b));
+    }
+
+    /** Where both are true; any number but 0 counts as true (PyTorch: {@code torch.logical_and}). */
+    public Tensor logicalAnd(Tensor other) {
+        return MathOps.compare(this, other, (a, b) -> MathOps.flag(a != 0 && b != 0));
+    }
+
+    public Tensor logicalOr(Tensor other) {
+        return MathOps.compare(this, other, (a, b) -> MathOps.flag(a != 0 || b != 0));
+    }
+
+    public Tensor logicalXor(Tensor other) {
+        return MathOps.compare(this, other, (a, b) -> MathOps.flag((a != 0) != (b != 0)));
+    }
+
+    /** True where the number is 0 or false (PyTorch: {@code ~mask}, {@code torch.logical_not}). */
+    public Tensor logicalNot() {
+        return MathOps.compare(this, 0.0, (a, b) -> MathOps.flag(a == 0));
+    }
+
+    public Tensor isnan() {
+        return MathOps.compare(this, 0.0, (a, b) -> MathOps.flag(Double.isNaN(a)));
+    }
+
+    public Tensor isinf() {
+        return MathOps.compare(this, 0.0, (a, b) -> MathOps.flag(Double.isInfinite(a)));
+    }
+
+    public Tensor isfinite() {
+        return MathOps.compare(this, 0.0, (a, b) -> MathOps.flag(Double.isFinite(a)));
+    }
+
+    /** Where the two are close: |a - b| at most 0.00000001 + 0.00001 * |b| (PyTorch: {@code torch.isclose}). */
+    public Tensor isclose(Tensor other) {
+        return MathOps.isclose(this, other, 1e-5, 1e-8, false);
+    }
+
+    public Tensor isclose(Tensor other, double rtol, double atol, boolean equalNan) {
+        return MathOps.isclose(this, other, rtol, atol, equalNan);
+    }
+
+    /** Whether every pair is close (PyTorch: {@code torch.allclose(a, b)}). */
+    public boolean allclose(Tensor other) {
+        return MathOps.allclose(this, other, 1e-5, 1e-8, false);
+    }
+
+    public boolean allclose(Tensor other, double rtol, double atol, boolean equalNan) {
+        return MathOps.allclose(this, other, rtol, atol, equalNan);
+    }
+
+    /** Whether the other tensor has the same shape and the same numbers (PyTorch: {@code torch.equal(a, b)}). */
+    public boolean equal(Tensor other) {
+        return MathOps.equal(this, other);
+    }
+
+    /**
+     * This tensor where the condition is true, the other one where it is false, all three broadcast together
+     * (PyTorch: {@code x.where(condition, other)}, {@code torch.where(condition, x, other)}).
+     */
+    public Tensor where(Tensor condition, Tensor other) {
+        return MathOps.where(condition, this, other);
+    }
+
+    /** {@link #where(Tensor, Tensor)} with a plain number, taken as a floating-point number as a Java double is. */
+    public Tensor where(Tensor condition, double other) {
+        return MathOps.where(condition, this, MathOps.numberFor(this, other));
+    }
+
+    /** The value where the mask is true, this tensor elsewhere; the kind stays (PyTorch: x.masked_fill(mask, v)). */
+    public Tensor maskedFill(Tensor mask, double value) {
+        return MathOps.maskedFill(this, mask, value);
+    }
+
     // ----- helpers
 
     /** The loops along an axis. One number (shape ()) counts as an axis of size 1 named 0 or -1, as in PyTorch. */
