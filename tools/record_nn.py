@@ -7,6 +7,7 @@ tests read those files, so they do not need Python.
 import json
 import pathlib
 import sys
+import warnings
 
 import torch
 from torch import nn
@@ -146,7 +147,114 @@ def activation_cases():
     return c
 
 
-FILES = {"init": init_cases, "activations": activation_cases}
+def loss_cases():
+    torch.manual_seed(2)
+    F = nn.functional
+    c = []
+
+    def add(name, f, inputs, fixed=(), **more):
+        c.append(case(name, None, inputs, call=lambda _, *args: f(*args), fixed=fixed, **more))
+
+    def apart(*shape):
+        """Two tensors whose differences keep away from 0 and from 1, the corners of the losses below."""
+        a = torch.randn(*shape)
+        d = torch.randn(*shape) * 1.5
+        for corner in (0.0, 1.0, -1.0, 0.5, -0.5, 2.0, -2.0):
+            d = torch.where((d - corner).abs() < 0.05, d + 0.1, d)
+        return [a, a - d]
+
+    for reduction in ("mean", "sum", "none"):
+        add(f"mse_{reduction}", lambda a, b, r=reduction: F.mse_loss(a, b, reduction=r), [torch.randn(3, 4), torch.randn(3, 4)])
+        add(f"l1_{reduction}", lambda a, b, r=reduction: F.l1_loss(a, b, reduction=r), apart(3, 4))
+        add(f"smooth_l1_{reduction}", lambda a, b, r=reduction: F.smooth_l1_loss(a, b, reduction=r), apart(3, 4))
+        add(f"huber_{reduction}", lambda a, b, r=reduction: F.huber_loss(a, b, reduction=r), apart(3, 4))
+    add("smooth_l1_beta", lambda a, b: F.smooth_l1_loss(a, b, beta=0.5), apart(3, 4))
+    add("smooth_l1_beta_0", lambda a, b: F.smooth_l1_loss(a, b, beta=0.0), apart(3, 4))
+    add("huber_delta", lambda a, b: F.huber_loss(a, b, delta=2.0), apart(3, 4))
+
+    # class numbers
+    targets = [1, 0, 4, 4, 2, 3]
+    some = [1, -100, 4, -100, 2, 3]
+    other = [1, 0, 2, 4, 2, 3]  # with ignore_index=2
+    weight = torch.rand(5) + 0.5
+    scores = lambda: torch.randn(6, 5)
+    # a case with class weights hands them over as a fixed tensor, so the Java side reads them from the file
+    with_weight = lambda kw: [kw["weight"]] if "weight" in kw else []
+    ce = lambda name, ints, **kw: add(name, lambda x, *w: F.cross_entropy(x, torch.tensor(ints), **kw), [scores()],
+                                      fixed=with_weight(kw), ints=ints)
+    ce("ce_sum", targets, reduction="sum")
+    ce("ce_none", targets, reduction="none")
+    ce("ce_none_ignore", some, reduction="none")
+    ce("ce_weight", targets, weight=weight)
+    ce("ce_weight_ignore", some, weight=weight)
+    ce("ce_weight_sum", targets, weight=weight, reduction="sum")
+    ce("ce_weight_none", targets, weight=weight, reduction="none")
+    ce("ce_smooth", targets, label_smoothing=0.1)
+    ce("ce_smooth_ignore", some, label_smoothing=0.2)
+    ce("ce_smooth_sum", targets, label_smoothing=0.1, reduction="sum")
+    ce("ce_smooth_none_ignore", some, label_smoothing=0.1, reduction="none")
+    ce("ce_smooth_weight", targets, label_smoothing=0.1, weight=weight)
+    ce("ce_smooth_weight_ignore_2", other, label_smoothing=0.3, weight=weight, ignore_index=2)
+    ce("ce_smooth_weight_sum", targets, label_smoothing=0.1, weight=weight, reduction="sum")
+    ce("ce_smooth_weight_none_ignore", some, label_smoothing=0.1, weight=weight, reduction="none")
+    ce("ce_smooth_1", targets, label_smoothing=1.0)
+    probs = torch.softmax(torch.randn(6, 5), 1)
+    add("ce_probabilities", lambda x, t: F.cross_entropy(x, t), [scores()], fixed=[probs])
+    add("ce_probabilities_weight_smooth_sum", lambda x, t, w: F.cross_entropy(x, t, weight=w, label_smoothing=0.2, reduction="sum"), [scores()], fixed=[probs, weight])
+    add("ce_probabilities_none", lambda x, t: F.cross_entropy(x, t, reduction="none"), [scores()], fixed=[probs])
+    logp = lambda: torch.log_softmax(torch.randn(6, 5), 1)
+    nll = lambda name, ints, **kw: add(name, lambda x, *w: F.nll_loss(x, torch.tensor(ints), **kw), [logp()],
+                                       fixed=with_weight(kw), ints=ints)
+    nll("nll", targets)
+    nll("nll_ignore", some)
+    nll("nll_weight", targets, weight=weight)
+    nll("nll_weight_ignore_sum", some, weight=weight, reduction="sum")
+    nll("nll_weight_none", targets, weight=weight, reduction="none")
+
+    # yes or no
+    middle = lambda *shape: torch.rand(*shape) * 0.6 + 0.2
+    yes_no = (torch.rand(4, 3) > 0.5).float()
+    soft = torch.rand(4, 3)
+    each = torch.rand(4, 3) + 0.5
+    per_class = torch.rand(3) + 0.5
+    pos = torch.rand(3) * 3 + 0.5
+    add("bce", lambda x, t: F.binary_cross_entropy(x, t), [middle(4, 3)], fixed=[yes_no])
+    add("bce_soft_target_sum", lambda x, t: F.binary_cross_entropy(x, t, reduction="sum"), [middle(4, 3)], fixed=[soft])
+    add("bce_weight_none", lambda x, t, w: F.binary_cross_entropy(x, t, weight=w, reduction="none"), [middle(4, 3)], fixed=[yes_no, each])
+    add("bce_class_weight", lambda x, t, w: F.binary_cross_entropy(x, t, weight=w), [middle(4, 3)], fixed=[yes_no, per_class])
+    add("bce_ends", lambda x, t: F.binary_cross_entropy(x, t, reduction="none"), [torch.tensor([0.0, 1.0, 0.0, 1.0, 1e-30, 0.999999])], fixed=[torch.tensor([0.0, 1.0, 1.0, 0.0, 1.0, 0.0])])
+    add("bce_logits", lambda x, t: F.binary_cross_entropy_with_logits(x, t), [torch.randn(4, 3) * 2], fixed=[yes_no])
+    add("bce_logits_soft_sum", lambda x, t: F.binary_cross_entropy_with_logits(x, t, reduction="sum"), [torch.randn(4, 3) * 2], fixed=[soft])
+    add("bce_logits_pos_weight", lambda x, t, p: F.binary_cross_entropy_with_logits(x, t, pos_weight=p), [torch.randn(4, 3) * 2], fixed=[yes_no, pos])
+    add("bce_logits_weight_pos_weight_none", lambda x, t, w, p: F.binary_cross_entropy_with_logits(x, t, weight=w, pos_weight=p, reduction="none"), [torch.randn(4, 3) * 2], fixed=[soft, each, pos])
+    add("bce_logits_far", lambda x, t, p: F.binary_cross_entropy_with_logits(x, t, pos_weight=p, reduction="none"), [torch.tensor([[-200.0, -30.0, 0.0], [30.0, 200.0, 90.0]])], fixed=[torch.tensor([[1.0, 0.0, 1.0], [1.0, 0.0, 1.0]]), pos])
+
+    # spreads of probabilities
+    target = torch.softmax(torch.randn(4, 5), 1)
+    with_zero = target.clone()
+    with_zero[0, 1] = 0.0
+    for reduction in ("mean", "sum", "none", "batchmean"):
+        if reduction == "mean":
+            continue  # PyTorch warns that "mean" is not the true KL divergence; it is recorded below, once
+        add(f"kl_{reduction}", lambda x, t, r=reduction: F.kl_div(x, t, reduction=r), [torch.log_softmax(torch.randn(4, 5), 1)], fixed=[with_zero])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        add("kl_mean", lambda x, t: F.kl_div(x, t, reduction="mean"), [torch.log_softmax(torch.randn(4, 5), 1)], fixed=[with_zero])
+    add("kl_log_target_batchmean", lambda x, t: F.kl_div(x, t, reduction="batchmean", log_target=True), [torch.log_softmax(torch.randn(4, 5), 1)], fixed=[target.log()])
+
+    # pairs
+    labels = torch.tensor([1.0, -1.0, -1.0, 1.0, -1.0, 1.0])
+    pair = lambda: [torch.randn(6, 4), torch.randn(6, 4)]
+    add("cosine_embedding", lambda a, b, y: F.cosine_embedding_loss(a, b, y), pair(), fixed=[labels])
+    add("cosine_embedding_margin_sum", lambda a, b, y: F.cosine_embedding_loss(a, b, y, margin=-0.3, reduction="sum"), pair(), fixed=[labels])
+    add("cosine_embedding_none", lambda a, b, y: F.cosine_embedding_loss(a, b, y, margin=0.2, reduction="none"), pair(), fixed=[labels])
+    add("margin_ranking", lambda a, b, y: F.margin_ranking_loss(a, b, y), [torch.randn(6), torch.randn(6)], fixed=[labels])
+    add("margin_ranking_margin_sum", lambda a, b, y: F.margin_ranking_loss(a, b, y, margin=0.7, reduction="sum"), [torch.randn(6), torch.randn(6)], fixed=[labels])
+    add("margin_ranking_none", lambda a, b, y: F.margin_ranking_loss(a, b, y, margin=0.4, reduction="none"), [torch.randn(6), torch.randn(6)], fixed=[labels])
+    return c
+
+
+FILES = {"init": init_cases, "activations": activation_cases, "losses": loss_cases}
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)

@@ -272,13 +272,20 @@ differences (the calculation runs in 32-bit floats, the only number type here; t
 
 | PyTorch | Here | Before | Now | Notes |
 |---|---|---|---|---|
-| `MSELoss` | `MSELoss` | part | part | mean only |
-| `CrossEntropyLoss` | `CrossEntropyLoss` | part | part | `ignore_index`; no class weights, no label smoothing, mean only |
-| `L1Loss`, `SmoothL1Loss`, `HuberLoss` | | no | no | |
-| `NLLLoss` | | no | no | |
-| `BCELoss`, `BCEWithLogitsLoss` | | no | no | |
-| `KLDivLoss` | | no | no | |
-| `CosineEmbeddingLoss`, `MarginRankingLoss` | | no | no | |
+| `MSELoss` | `MSELoss` | part | yes | |
+| `L1Loss`, `SmoothL1Loss`, `HuberLoss` | the same names | no | yes | with `beta` and `delta` |
+| `CrossEntropyLoss` | `CrossEntropyLoss` | part | part | class weights, `ignore_index`, label smoothing, class numbers or probabilities as the target; scores of shape (rows, classes) only |
+| `NLLLoss` | `NLLLoss` | no | part | class weights, `ignore_index`; shape (rows, classes) only |
+| `BCELoss`, `BCEWithLogitsLoss` | the same names | no | yes | with `weight` and `pos_weight` |
+| `KLDivLoss` | `KLDivLoss` | no | yes | with `log_target` and "batchmean" |
+| `CosineEmbeddingLoss`, `MarginRankingLoss` | the same names | no | yes | |
+| `reduction` | `Reduction.NONE`, `MEAN`, `SUM` | no | yes | for every loss above |
+| `TripletMarginLoss`, `CTCLoss`, `PoissonNLLLoss`, `GaussianNLLLoss`, `HingeEmbeddingLoss`, `MultiMarginLoss` and others | | no | no | |
+
+Each loss is also a function: `Functional.mseLoss`, `l1Loss`, `smoothL1Loss`, `huberLoss`, `crossEntropy`, `nllLoss`,
+`binaryCrossEntropy`, `binaryCrossEntropyWithLogits`, `klDiv`, `cosineEmbeddingLoss`, `marginRankingLoss`. The loss
+classes are plain classes, not modules: they hold no weights. For BCE, BCE with logits and KL no gradient flows
+to the target.
 
 ### Starting weights (`torch.nn.init`)
 
