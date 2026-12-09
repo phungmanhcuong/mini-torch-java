@@ -44,21 +44,21 @@ differences (the calculation runs in 32-bit floats, the only number type here; t
 | PyTorch | Here | Before | Now | Notes |
 |---|---|---|---|---|
 | `Linear` | `Linear` | yes | yes | |
-| `Bilinear` | | no | no | |
-| `Embedding` | `Embedding` | part | part | no `padding_idx` |
+| `Bilinear` | `Bilinear`, `Functional.bilinear` | no | yes | |
+| `Embedding` | `Embedding` | part | yes | with `padding_idx` (also negative); no `max_norm`, no sparse gradients |
 | `Conv1d` | | no | no | |
 | `Conv2d` | `Conv2d` | part | part | stride and padding; no dilation, no groups |
 | `ConvTranspose1d`, `ConvTranspose2d` | | no | no | |
 | `MaxPool2d` | `MaxPool2d` | part | part | square kernels, no dilation, no ceil mode |
 | `MaxPool1d`, `AvgPool1d`, `AvgPool2d` | | no | no | |
 | `AdaptiveAvgPool1d`, `AdaptiveAvgPool2d` | | no | no | |
-| `BatchNorm1d` | | no | no | |
+| `BatchNorm1d` | `BatchNorm1d` | no | yes | (batch, features) and (batch, channels, length); running numbers as in PyTorch |
 | `BatchNorm2d` | `BatchNorm2d` | yes | yes | running numbers as in PyTorch |
-| `LayerNorm` | `LayerNorm` | part | part | over the last axis only |
-| `GroupNorm` | | no | no | |
+| `LayerNorm` | `LayerNorm` | part | yes | over one or several last axes; no `elementwise_affine=False` |
+| `GroupNorm` | `GroupNorm`, `Functional.groupNorm` | no | yes | with or without `affine` |
 | `RMSNorm` | `RMSNorm` | yes | yes | |
 | `Dropout` | `Dropout` | yes | yes | |
-| `Flatten` | `Flatten` | part | part | from axis 1 to the end only |
+| `Flatten` | `Flatten` | part | yes | with `start_dim` and `end_dim` |
 | `Identity` | `Identity` | no | yes | |
 | `RNN`, `LSTM`, `GRU` | | no | no | |
 | `MultiheadAttention` | | no | no | |
@@ -80,9 +80,9 @@ differences (the calculation runs in 32-bit floats, the only number type here; t
 |---|---|---|---|---|
 | `F.linear`, `F.embedding`, `F.layer_norm`, `F.rms_norm`, `F.dropout`, `F.conv2d`, `F.max_pool2d` | `Functional.*` | yes | yes | with the limits of the layers above |
 | `F.scaled_dot_product_attention` | | no | no | |
-| `F.pad` | | no | no | |
-| `F.one_hot` | | no | no | |
-| `F.normalize` | | no | no | |
+| `F.pad` | `Functional.pad` | no | yes | constant (also negative, to cut), reflect, replicate, circular |
+| `F.one_hot` | `Functional.oneHot` | no | yes | gives 32-bit floats, not whole numbers |
+| `F.normalize` | `Functional.normalize` | no | yes | any `p`, `dim`, `eps` |
 
 ### Losses
 

@@ -220,6 +220,76 @@ public final class Functional {
         return table.indexSelect(0, ids).reshape(shape);
     }
 
+    /**
+     * The rows of {@code table} for these ids, where the row {@code paddingIdx} stands for "nothing here": it is
+     * read like any other row, but no gradient flows to it, so training never changes it (PyTorch:
+     * {@code F.embedding(ids, table, padding_idx)}).
+     */
+    public static Tensor embedding(int[] ids, int[] idsShape, Tensor table, int paddingIdx) {
+        return Shaping.embedding(ids, idsShape, table, paddingIdx);
+    }
+
+    /**
+     * Adds numbers around a tensor (PyTorch: {@code F.pad(x, pad, mode, value)}). {@code pad} holds pairs
+     * (before, after), the first pair for the last axis, the next for the axis before it, and so on. The modes:
+     * "constant" fills with {@code value} (and a negative count cuts numbers away), "reflect" mirrors the tensor at
+     * its edge without repeating the edge, "replicate" repeats the edge, "circular" wraps around.
+     */
+    public static Tensor pad(Tensor x, int[] pad, String mode, double value) {
+        return Shaping.pad(x, pad, mode, value);
+    }
+
+    /** Padding with zeros. */
+    public static Tensor pad(Tensor x, int... pad) {
+        return Shaping.pad(x, pad, "constant", 0.0);
+    }
+
+    /**
+     * For each id a row of zeros with a 1 at the id's place (PyTorch: {@code F.one_hot}). The result has the shape
+     * of the ids plus one axis of {@code numClasses}; -1 takes the biggest id plus 1. PyTorch gives whole numbers;
+     * here they are 32-bit floats like everything else.
+     */
+    public static Tensor oneHot(int[] ids, int[] idsShape, int numClasses) {
+        return Shaping.oneHot(ids, idsShape, numClasses);
+    }
+
+    /** One row per id: the shape (ids, numClasses). */
+    public static Tensor oneHot(int[] ids, int numClasses) {
+        return Shaping.oneHot(ids, new int[] {ids.length}, numClasses);
+    }
+
+    /**
+     * Scales the numbers along one axis so that their length is 1 (PyTorch: {@code F.normalize(x, p, dim, eps)}):
+     * x / max(length, eps), where the length is (sum of |x|^p)^(1/p). A line of zeros stays zeros.
+     */
+    public static Tensor normalize(Tensor x, double p, int dim, double eps) {
+        return Shaping.normalize(x, p, dim, eps);
+    }
+
+    /** normalize with the usual length (p = 2) along axis 1 and eps = 1e-12: PyTorch's defaults. */
+    public static Tensor normalize(Tensor x) {
+        return Shaping.normalize(x, 2.0, 1, 1e-12);
+    }
+
+    /**
+     * For each output number k: x1 . A[k] . x2 + b[k], a weighted sum over every pair of one number of x1 and one
+     * of x2 (PyTorch: {@code F.bilinear}). The weight has the shape (out, in1, in2); the bias may be null. The two
+     * inputs have the same axes in front of their last one.
+     */
+    public static Tensor bilinear(Tensor first, Tensor second, Tensor weight, Tensor bias) {
+        return Shaping.bilinear(first, second, weight, bias);
+    }
+
+    /**
+     * Normalizes the channels in groups (PyTorch: {@code F.group_norm}): for each item of the batch, each group of
+     * channels has its mean taken off and is divided by its spread, over the group's channels and every place;
+     * then each channel is scaled by its weight and shifted by its bias (either may be null). The input has the
+     * shape (batch, channels, ...). Unlike BatchNorm it does not look at the other items of the batch.
+     */
+    public static Tensor groupNorm(Tensor x, int numGroups, Tensor weight, Tensor bias, double eps) {
+        return Shaping.groupNorm(x, numGroups, weight, bias, eps);
+    }
+
     /** The mean of the squared differences. */
     public static Tensor mseLoss(Tensor input, Tensor target) {
         return Losses.mse(input, target, Reduction.MEAN);

@@ -32,7 +32,7 @@ import org.junit.jupiter.api.TestFactory;
 class InitTest {
     private static final Map<String, Supplier<Tensor>> CASES = new LinkedHashMap<>();
     /** The cases whose numbers are spread evenly between two ends, or cut off there: the ends are compared too. */
-    private static final List<String> WITH_ENDS = List.of("uniform", "trunc", "linear", "conv2d");
+    private static final List<String> WITH_ENDS = List.of("uniform", "trunc", "linear", "conv2d", "bilinear");
 
     private static Tensor table() {
         return Tensor.zeros(300, 200);
@@ -61,6 +61,8 @@ class InitTest {
         CASES.put("conv2d.weight", () -> new Conv2d(30, 40, 5).weight());
         CASES.put("conv2d.bias", () -> new Conv2d(3, 60000, 2).bias());
         CASES.put("embedding.weight", () -> new Embedding(300, 200).weight());
+        CASES.put("bilinear.weight", () -> new Bilinear(40, 30, 50).weight());
+        CASES.put("bilinear.bias", () -> new Bilinear(4, 3, 60000).bias());
     }
 
     @Test
