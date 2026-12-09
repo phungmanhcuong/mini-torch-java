@@ -192,7 +192,9 @@ when the pull request that changes it merges.
 ## torch.nn
 
 Checked against PyTorch 2.15 (CPU). The values PyTorch gave are recorded by `tools/record_nn.py` in
-`src/test/resources/nn/`; the Java tests read those files and do not need Python.
+`src/test/resources/nn/`; the Java tests read those files and do not need Python. Every layer, activation and loss
+added here is tested against PyTorch's result and gradients, and its gradients a second time against finite
+differences (the calculation runs in 32-bit floats, the only number type here; the differences are summed in 64-bit).
 
 ### Module
 
@@ -251,9 +253,10 @@ Checked against PyTorch 2.15 (CPU). The values PyTorch gave are recorded by `too
 | PyTorch | Here | Before | Now | Notes |
 |---|---|---|---|---|
 | `ReLU`, `Tanh`, `Sigmoid`, `SiLU` | the same names | yes | yes | |
-| `Softmax`, `LogSoftmax` | `Functional.softmax`, `Functional.logSoftmax` | part | part | functions only, no layer class |
-| `GELU` (exact and tanh) | | no | no | |
-| `LeakyReLU`, `ELU`, `Softplus`, `Mish`, `Hardswish` | | no | no | |
+| `Softmax`, `LogSoftmax` | `Softmax`, `LogSoftmax` | part | yes | layer classes are new |
+| `GELU` (exact and tanh) | `GELU`, `Functional.gelu` | no | yes | `new GELU("tanh")` for the tanh form |
+| `LeakyReLU`, `ELU`, `Softplus`, `Mish`, `Hardswish` | the same names, and `Functional.leakyRelu`, `elu`, `softplus`, `mish`, `hardswish` | no | yes | with `negative_slope`, `alpha`, `beta` and `threshold` |
+| `ReLU6`, `Hardtanh`, `Hardsigmoid`, `SELU`, `CELU`, `PReLU`, `Softsign`, `LogSigmoid` and others | | no | no | |
 
 ### Functions (`torch.nn.functional`)
 
