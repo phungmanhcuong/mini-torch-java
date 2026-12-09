@@ -1,0 +1,95 @@
+# How much of PyTorch's CPU core is here
+
+An inventory, area by area: what PyTorch has, what mini-torch-java had at version 0.3.1, and what it has now.
+"Checked" means a test compares the Java result with what real PyTorch gave for the same case. Each area keeps its
+own section.
+
+<!-- optim:start -->
+## torch.optim, lr_scheduler, utils.data, saving and loading, training helpers
+
+Status words: **yes** (there, checked against PyTorch), **partly** (there, with the gap named), **no** (not there).
+Priority: 1 = most training programs need it, 2 = common, 3 = rare.
+
+### Optimizer base (`torch.optim.Optimizer`)
+
+| PyTorch | At 0.3.1 | Now | Priority |
+|---|---|---|---|
+| `step()`, `zero_grad()` | yes | yes | 1 |
+| `zero_grad(set_to_none=False)`: zeros in place of no gradient | no (always none) | no | 3 |
+| `param_groups` with options per group (`lr`, `weight_decay`, ...) | no: one list, one `lr` | no | 1 |
+| `add_param_group` | no | no | 2 |
+| `state_dict()`, `load_state_dict()` (to stop and resume training) | no | no | 1 |
+| `maximize` | no | no | 3 |
+| `step(closure)` (needed only by LBFGS) | no | no | 3 |
+| `foreach`, `fused`, `capturable`, `differentiable` (speed and GPU switches) | not needed on the CPU | not needed | - |
+
+### Optimizers
+
+| PyTorch | At 0.3.1 | Now | Priority |
+|---|---|---|---|
+| `SGD`: momentum, weight decay | yes | yes | 1 |
+| `SGD`: dampening, Nesterov momentum | no | no | 1 |
+| `Adam`, `AdamW` (32-bit vector loop) | yes | yes | 1 |
+| `Adam`, `AdamW`: amsgrad | no | no | 2 |
+| `RMSprop` (momentum, centered) | no | no | 1 |
+| `Adagrad` | no | no | 2 |
+| `Adadelta` | no | no | 2 |
+| `Adamax` | no | no | 2 |
+| `NAdam` | no | no | 2 |
+| `RAdam` | no | no | 2 |
+| `ASGD`, `Rprop`, `LBFGS`, `SparseAdam`, `Adafactor` | no | no | 3 |
+
+### Learning-rate schedules (`torch.optim.lr_scheduler`)
+
+| PyTorch | At 0.3.1 | Now | Priority |
+|---|---|---|---|
+| `StepLR` | yes (no `get_last_lr`, no state) | yes | 1 |
+| `get_last_lr()`, `state_dict()`, `load_state_dict()`, `last_epoch` | no | no | 1 |
+| `MultiStepLR` | no | no | 1 |
+| `ExponentialLR` | no | no | 1 |
+| `CosineAnnealingLR` | no | no | 1 |
+| `CosineAnnealingWarmRestarts` | no | no | 2 |
+| `LinearLR` (warm-up) | no | no | 1 |
+| `ConstantLR` | no | no | 2 |
+| `LambdaLR` | no | no | 1 |
+| `OneCycleLR` (also moves the momentum) | no | no | 1 |
+| `ReduceLROnPlateau` | no | no | 1 |
+| `SequentialLR`, `ChainedScheduler` | no | no | 1 |
+| `MultiplicativeLR`, `PolynomialLR` | no | no | 3 |
+| `CyclicLR` | no | no | 3 |
+
+### Data (`torch.utils.data`)
+
+| PyTorch | At 0.3.1 | Now | Priority |
+|---|---|---|---|
+| `Dataset`, `TensorDataset` | yes | yes | 1 |
+| `DataLoader`: `batch_size`, `shuffle` | yes (Java's random order, not PyTorch's) | yes | 1 |
+| `DataLoader`: `drop_last` | no | no | 1 |
+| `DataLoader`: `collate_fn` | no (always stacks) | no | 2 |
+| `DataLoader`: `sampler`, `batch_sampler`, `generator` | no | no | 2 |
+| `DataLoader`: the same order as PyTorch for the same seed | no | no | 2 |
+| `Subset`, `ConcatDataset`, `random_split` | no | no | 1 |
+| `SequentialSampler`, `RandomSampler`, `BatchSampler` | no | no | 2 |
+| `SubsetRandomSampler`, `WeightedRandomSampler` | no | no | 2 |
+| `IterableDataset`, `num_workers`, `pin_memory`, `DistributedSampler` | no | no | 3 |
+
+### Saving and loading
+
+| PyTorch | At 0.3.1 | Now | Priority |
+|---|---|---|---|
+| A model's `state_dict` in a file (safetensors, 32-bit floats out; F16, BF16, F32, F64, I32, I64 in) | yes | yes | 1 |
+| Reading a file written by Python's `safetensors` | yes (one file in the tests) | yes | 1 |
+| Notes in the file (`__metadata__`) | read and dropped | read and dropped | 2 |
+| A training checkpoint: model, optimizer, schedule and counters in one file (`torch.save` of a dict) | no | no | 1 |
+| Reading PyTorch's own `.pt` file (zip with pickle) | no | no | 2 |
+
+### Random numbers and training helpers
+
+| PyTorch | At 0.3.1 | Now | Priority |
+|---|---|---|---|
+| `torch.manual_seed`: the same numbers on every run | yes (Java's generator) | yes | 1 |
+| `torch.Generator` (its own stream of random numbers, PyTorch's numbers for a seed) | no | no | 2 |
+| `clip_grad_norm_` before `optimizer.step()` | yes | yes | 1 |
+| `clip_grad_value_` | no | no | 2 |
+| A full training loop as an example (loader, schedule, clipping, checkpoint; no mixed precision) | partly: `Digits.java` cuts batches by hand | partly | 1 |
+<!-- optim:end -->
