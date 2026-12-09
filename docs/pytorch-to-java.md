@@ -54,6 +54,7 @@ operators for classes and no named arguments, so `a + b` is `a.add(b)` and optio
 | `TensorDataset`, `DataLoader` | the same | `new DataLoader(new TensorDataset(x, y), batchSize, shuffle)`, then `for (Tensor[] batch : loader)`: `batch[0]` is a batch of `x`, `batch[1]` of `y`. Class numbers for `CrossEntropyLoss` must be an `int[]`, so `Digits.java` cuts its batches by hand |
 | `DataLoader(ds, batch_size=32, shuffle=True, drop_last=True, generator=g)` | `DataLoader.builder(ds).batchSize(32).shuffle(true).dropLast(true).generator(g).build()` | also `sampler`, `batchSampler`, `collate`; the same order as PyTorch for the same seed |
 | `torch.Generator().manual_seed(0)`, `random_split(ds, [0.8, 0.2], g)` | `new Generator(0)`, `Datasets.randomSplit(ds, new double[] {0.8, 0.2}, g)` | `Subset`, `ConcatDataset`, `RandomSampler`, `WeightedRandomSampler`, ... as in PyTorch |
+| `torch.save({"model": ..., "optimizer": ..., "epoch": 5}, path)`, `torch.load(path)` | `Checkpoint.save(map, path)`, `Checkpoint.load(path)` | a safetensors file, not pickle; `tools/checkpoint.py` reads and writes it in Python |
 | `safetensors.torch.save_file(model.state_dict(), path)` | `Safetensors.save(model.stateDict(), path)` | the safetensors format, not the pickle format of `torch.save`; in Python, read it with `safetensors.torch.load_file` |
 
 What is not in this table is probably not in the library: see [what is left out](differences.md).

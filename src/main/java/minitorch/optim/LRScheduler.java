@@ -177,7 +177,8 @@ public abstract class LRScheduler {
     /** Puts back what {@link #stateDict()} gave. Load the optimizer's state first. */
     public void loadStateDict(Map<String, ?> saved) {
         try {
-            double[] base = array(saved.get(BASE_LRS));
+            // PyTorch's ReduceLROnPlateau saves neither base_lrs nor _step_count: keep the ones there are then
+            double[] base = saved.containsKey(BASE_LRS) ? array(saved.get(BASE_LRS)) : baseLrs.clone();
             double[] last = array(saved.get(LAST_LR));
             if (base.length != baseLrs.length || last.length != baseLrs.length) {
                 throw new IllegalArgumentException("the saved schedule is for " + base.length + " groups, this one "
@@ -186,7 +187,9 @@ public abstract class LRScheduler {
             System.arraycopy(base, 0, baseLrs, 0, base.length);
             lastLr = last;
             lastEpoch = ((Number) saved.get(LAST_EPOCH)).intValue();
-            stepCount = ((Number) saved.get(STEP_COUNT)).intValue();
+            if (saved.containsKey(STEP_COUNT)) {
+                stepCount = ((Number) saved.get(STEP_COUNT)).intValue();
+            }
             load(saved);
         } catch (ClassCastException | NullPointerException e) {
             throw new IllegalArgumentException("this is not this schedule's saved state", e);

@@ -400,9 +400,9 @@ weight by weight, and a stopped and resumed schedule against an unbroken one.
 |---|---|---|---|
 | A model's `state_dict` in a file (safetensors, 32-bit floats out; F16, BF16, F32, F64, I32, I64 in) | yes | yes | 1 |
 | Reading a file written by Python's `safetensors` | yes (one file in the tests) | yes | 1 |
-| Notes in the file (`__metadata__`) | read and dropped | read and dropped | 2 |
-| A training checkpoint: model, optimizer, schedule and counters in one file (`torch.save` of a dict) | no | no | 1 |
-| Reading PyTorch's own `.pt` file (zip with pickle) | no | no | 2 |
+| Notes in the file (`__metadata__`) | read and dropped | read and written (`Safetensors.read`, `save(tensors, notes, file)`) | 2 |
+| A training checkpoint: model, optimizer, schedule and counters in one file (`torch.save` of a dict) | no | yes: `Checkpoint.save/load`, a safetensors file with the tree as JSON in its notes; `tools/checkpoint.py` reads and writes it in Python and converts the optimizer state, and a run PyTorch saved goes on here with PyTorch's weights at every step (Adam+StepLR, NAdam+OneCycleLR, SGD+ReduceLROnPlateau) | 1 |
+| Reading PyTorch's own `.pt` file (zip with pickle) | no | no (save from Python with `tools/checkpoint.py` instead) | 2 |
 
 ### Random numbers and training helpers
 
