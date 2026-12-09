@@ -418,9 +418,48 @@ def creation():
     r.write("tensor/creation.json")
 
 
+def products():
+    """The strict matrix products and Einstein sums."""
+    r = Recorder(600)
+    r.both("mm", torch.mm, [randn(3, 4), randn(4, 2)])
+    r.both("bmm", torch.bmm, [randn(2, 3, 4), randn(2, 4, 5)])
+    r.both("mv", torch.mv, [randn(3, 4), randn(4)])
+    r.both("dot", torch.dot, [randn(5), randn(5)])
+    r.both("outer", torch.outer, [randn(3), randn(4)])
+    r.one("int64_outer", torch.outer, [ints(3), ints(2)])
+    r.both("trace", torch.trace, [randn(3, 3)])
+    r.both("trace_wide", torch.trace, [randn(2, 4)])
+    equations = [
+        ("einsum_matmul", "ij,jk->ik", [(3, 4), (4, 2)]),
+        ("einsum_batch", "bij,bjk->bik", [(2, 3, 4), (2, 4, 5)]),
+        ("einsum_attention", "bhqd,bhkd->bhqk", [(2, 2, 3, 4), (2, 2, 5, 4)]),
+        ("einsum_transpose", "ij->ji", [(2, 3)]),
+        ("einsum_sum_all", "ij->", [(2, 3)]),
+        ("einsum_sum_rows", "ij->i", [(2, 3)]),
+        ("einsum_dot", "i,i->", [(4,), (4,)]),
+        ("einsum_outer", "i,j->ij", [(3,), (2,)]),
+        ("einsum_trace", "ii->", [(3, 3)]),
+        ("einsum_diagonal", "ii->i", [(3, 3)]),
+        ("einsum_batch_diagonal", "bii->bi", [(2, 3, 3)]),
+        ("einsum_implicit", "ij,jk", [(3, 4), (4, 2)]),
+        ("einsum_implicit_order", "ba", [(2, 3)]),
+        ("einsum_ellipsis", "...ij,...jk->...ik", [(2, 3, 4), (2, 4, 5)]),
+        ("einsum_ellipsis_broadcast", "...ij,jk->...ik", [(2, 2, 3, 4), (4, 2)]),
+        ("einsum_three", "ij,jk,kl->il", [(2, 3), (3, 4), (4, 2)]),
+        ("einsum_bilinear", "bn,anm,bm->ba", [(2, 3), (4, 3, 5), (2, 5)]),
+        ("einsum_sum_one_side", "ij,k->ik", [(2, 3), (4,)]),
+        ("einsum_size_one", "ij,ij->ij", [(1, 3), (2, 3)]),
+        ("einsum_spaces", "i j , j k -> i k", [(2, 3), (3, 2)]),
+    ]
+    for name, eq, shapes in equations:
+        r.both(name, lambda *xs, eq=eq: torch.einsum(eq, *xs), [randn(*s) for s in shapes])
+    r.write("tensor/products.json")
+
+
 if __name__ == "__main__":
     dtypes()
     math()
     shape()
     reductions()
     creation()
+    products()
