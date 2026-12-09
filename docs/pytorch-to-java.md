@@ -6,6 +6,9 @@ operators for classes and no named arguments, so `a + b` is `a.add(b)` and optio
 | PyTorch | Here | Notes |
 |---|---|---|
 | `torch.tensor([[1., 2.], [3., 4.]])` | `Torch.tensor(new float[][] {{1, 2}, {3, 4}})` | one number, shape (): `Torch.scalar(2.5)` (`Torch.tensor(5f)` has shape (1), not ()); one axis: `Torch.tensor(1f, 2.5f, 3f)`; any shape: `Torch.tensor(new float[] {0, 1, 1, 0}, 4, 1)`. A decimal number given to `Torch.tensor` needs an `f` |
+| `torch.tensor(data, dtype=torch.float64)`, `torch.int64`, `torch.bool` | `Torch.tensor(double[] data, shape...)`, `Torch.tensor(long[] data, shape...)`, `Torch.tensor(boolean[] data, shape...)` | the Java array says the kind; without a shape the tensor has one axis; one number: `Torch.scalar(5, DType.INT64)` |
+| `x.dtype`, `x.to(torch.float64)`, `x.double()`, `x.long()` | `x.dtype()`, `x.to(DType.FLOAT64)`, `x.to(DType.INT64)` | kinds: `DType.FLOAT32` (the default), `FLOAT64`, `INT64`, `BOOL`; mixed kinds follow PyTorch's promotion |
+| `x.tolist()`, `x.numpy()` | `x.toDoubleArray()`, `x.toFloatArray()`, `x.toLongArray()`, `x.toIntArray()`, `x.toBooleanArray()` | copies, row after row |
 | `torch.zeros(2, 3)`, `ones`, `randn`, `rand` | `Torch.zeros(2, 3)`, ... | |
 | `torch.arange(5)`, `torch.randperm(5)` | `Torch.arange(5)`, `Torch.randperm(5)` | `randperm` gives an `int[]` |
 | `torch.full((2, 3), 5.0)` | `Torch.full(new int[] {2, 3}, 5.0)` | the shape, then the value |
@@ -25,11 +28,21 @@ operators for classes and no named arguments, so `a + b` is `a.add(b)` and optio
 | (no twin) | `x.data()` | the tensor's own `float[]`, not a copy and not PyTorch's `x.data`: read it, do not write to it |
 | `x.requires_grad_(True)`, `x.grad`, `x.detach()` | `x.requiresGrad(true)`, `x.grad()`, `x.detach()` | `requiresGrad(true)` changes `x` itself and returns it |
 | `loss.backward()` | `loss.backward()` | |
+| `torch.sin(x)`, `x.clamp(0, 1)`, `x > 0`, `torch.where(c, a, b)`, `x.masked_fill(m, v)` | `x.sin()`, `x.clamp(0, 1)`, `x.gt(0)`, `Torch.where(c, a, b)`, `x.maskedFill(m, v)` | comparisons give BOOL tensors; `2.0 ** x` is `Torch.pow(2.0, x)` |
+| `x[1]`, `x[:, 1::2]`, `x[mask]`, `x.split(2, 1)` | `x.select(0, 1)`, `x.slice(1, 1, Integer.MAX_VALUE, 2)`, `x.maskedSelect(mask)`, `x.split(2, 1)` | one axis per call; `split`, `chunk` and `unbind` give a `List<Tensor>` |
+| `x.sum((0, 2))`, `x.var(1, correction=0)`, `values, idx = x.max(1)`, `x.topk(3)` | `x.sum(new int[] {0, 2}, false)`, `x.var(new int[] {1}, 0, false)`, `x.maxWithIndices(1, false)`, `x.topk(3)` | `ValuesIndices` has `values()` and `indices()` |
+| `torch.arange(0, 1, 0.1)`, `torch.linspace(0, 1, 5)`, `torch.eye(3)`, `torch.zeros_like(x)`, `torch.randint(0, 10, (2, 3))` | `Torch.arange(0, 1, 0.1)`, `Torch.linspace(0, 1, 5)`, `Torch.eye(3)`, `Torch.zerosLike(x)`, `Torch.randint(0, 10, 2, 3)` | `g = torch.Generator().manual_seed(42)` is `new Generator().manualSeed(42)`, given first: `Torch.randn(g, 2, 3)` |
+| `torch.einsum("bij,bjk->bik", a, b)`, `torch.bmm(a, b)`, `a.dot(b)` | `Torch.einsum("bij,bjk->bik", a, b)`, `a.bmm(b)`, `a.dot(b)` | |
+| `h = y.register_hook(lambda g: g * 2)`, `y.retain_grad()`, `with torch.enable_grad():` | `RemovableHandle h = y.registerHook(g -> g.mul(2.0))`, `y.retainGrad()`, `try (var on = Torch.enableGrad()) { ... }` | a hook may return null to keep the gradient |
+| `x.add_(1)`, `x.clamp_(0, 1)`, `x.zero_()`, `x.copy_(y)`, `x._version` | the same names: `x.add_(1)`, ..., `x.version()` | |
+| `x[:, 1:3] = v`, `x[:, 0] = 5`, `x[mask] = 0`, `x.index_add_(0, idx, src)` | `x = x.sliceScatter(v, 1, 1, 3, 1)`, `x = x.selectScatter(Torch.scalar(5f), 1, 0)`, `x.maskedFill_(mask, 0)`, `x.indexAdd_(0, idx, src)` | slices here are copies, so an assignment is a function that gives the new tensor |
+| `torch.autograd.grad(loss, [x, w])` | `Autograd.grad(loss, x, w)` | new tensors; nobody's `.grad` changes |
+| `torch.autograd.gradcheck(f, inputs)` | `Autograd.gradcheck(f, inputs...)` | `f` takes a `Tensor[]`; the inputs are FLOAT64 |
 | `torch.nn.Module`, `Parameter`, `Sequential` | `Module`, `Parameter`, `Sequential` | |
 | `Linear`, `Embedding`, `LayerNorm`, `Dropout`, `ReLU`, `Tanh`, `Sigmoid`, `Flatten` | the same | as in PyTorch, the `Flatten` layer keeps the batch axis (`x.flatten(1)`), while `x.flatten()` makes one axis of everything |
 | `Conv2d(1, 8, 3, padding=1, bias=False)` | `new Conv2d(1, 8, 3, 1, 1, false)` | in, out, kernel, stride, padding, bias: Java has no named arguments |
 | `MaxPool2d(2)`, `BatchNorm2d(8)` | `new MaxPool2d(2)`, `new BatchNorm2d(8)` | as in PyTorch, the stride of `MaxPool2d` is its kernel size unless given: `new MaxPool2d(kernel, stride, padding)`; `new BatchNorm2d(channels, eps, momentum)` |
-| `CrossEntropyLoss`, `MSELoss` | the same | `CrossEntropyLoss` takes raw scores of shape (rows, classes), before any softmax, and the right classes as an `int[]`; `new CrossEntropyLoss(ignoreIndex)` sets the class number that marks rows to leave out (-100 by default); there are no class weights. `MSELoss` takes two tensors of one shape |
+| `CrossEntropyLoss`, `MSELoss` | the same | `CrossEntropyLoss` takes raw scores of shape (rows, classes) or (rows, classes, d1, ...), before any softmax, and the right classes as an `int[]`; `new CrossEntropyLoss(ignoreIndex)` sets the class number that marks rows to leave out (-100 by default); `new CrossEntropyLoss(weight, ignoreIndex, reduction, labelSmoothing)` has the other options. `MSELoss` takes two tensors of one shape |
 | `torch.nn.functional` | `Functional` | |
 | `model.parameters()`, `named_parameters()`, `state_dict()`, `load_state_dict()`, `train()`, `eval()` | `parameters()`, `namedParameters()`, `stateDict()`, `loadStateDict()`, `train()`, `eval()` | the names in the state are PyTorch's |
 | `torch.nn.utils.clip_grad_norm_` | `Utils.clipGradNorm` | |

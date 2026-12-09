@@ -41,6 +41,80 @@ public final class Functional {
         return x.logSoftmax(dim);
     }
 
+    /**
+     * GELU: x times the share of the standard bell curve below x (PyTorch: {@code F.gelu(x)}). Like relu, but
+     * smooth: a small negative number gives a small negative result, not 0.
+     */
+    public static Tensor gelu(Tensor x) {
+        return Elementwise.gelu(x);
+    }
+
+    /**
+     * GELU in one of PyTorch's two forms: "none" is the exact one, "tanh" the older shortcut
+     * 0.5 * x * (1 + tanh(sqrt(2/pi) * (x + 0.044715 * x^3))) that GPT-2 and others were trained with
+     * (PyTorch: {@code F.gelu(x, approximate=...)}).
+     */
+    public static Tensor gelu(Tensor x, String approximate) {
+        switch (approximate) {
+            case "none":
+                return Elementwise.gelu(x);
+            case "tanh":
+                return Elementwise.geluTanh(x);
+            default:
+                throw new IllegalArgumentException("gelu knows the forms \"none\" and \"tanh\"; got \""
+                                                   + approximate + "\"");
+        }
+    }
+
+    /** x for a positive number, 0.01 * x otherwise (PyTorch: {@code F.leaky_relu(x)}). */
+    public static Tensor leakyRelu(Tensor x) {
+        return Elementwise.leakyRelu(x, 0.01);
+    }
+
+    /**
+     * x for a positive number, negativeSlope * x otherwise, so a negative number still passes a little gradient
+     * (PyTorch: {@code F.leaky_relu(x, negative_slope)}).
+     */
+    public static Tensor leakyRelu(Tensor x, double negativeSlope) {
+        return Elementwise.leakyRelu(x, negativeSlope);
+    }
+
+    /** {@link #elu(Tensor, double)} with alpha = 1. */
+    public static Tensor elu(Tensor x) {
+        return Elementwise.elu(x, 1.0);
+    }
+
+    /** x for a positive number, alpha * (e^x - 1) otherwise: smooth, and never below -alpha (PyTorch: {@code F.elu}). */
+    public static Tensor elu(Tensor x, double alpha) {
+        return Elementwise.elu(x, alpha);
+    }
+
+    /** {@link #softplus(Tensor, double, double)} with beta = 1 and threshold = 20, PyTorch's defaults. */
+    public static Tensor softplus(Tensor x) {
+        return Elementwise.softplus(x, 1.0, 20.0);
+    }
+
+    /**
+     * log(1 + e^(beta * x)) / beta: a smooth relu that is always above 0 (PyTorch: {@code F.softplus}). Where
+     * beta * x is above {@code threshold} the result is x itself, as in PyTorch.
+     */
+    public static Tensor softplus(Tensor x, double beta, double threshold) {
+        return Elementwise.softplus(x, beta, threshold);
+    }
+
+    /** x * tanh(log(1 + e^x)) (PyTorch: {@code F.mish}). */
+    public static Tensor mish(Tensor x) {
+        return Elementwise.mish(x);
+    }
+
+    /**
+     * A cheap stand-in for silu, made of straight lines and one parabola: 0 below -3, x above 3, x * (x + 3) / 6
+     * between (PyTorch: {@code F.hardswish}).
+     */
+    public static Tensor hardswish(Tensor x) {
+        return Elementwise.hardswish(x);
+    }
+
     /** x . W^T + b, with W of shape (out, in); b may be null. */
     public static Tensor linear(Tensor x, Tensor weight, Tensor bias) {
         if (x.dim() == 0 || weight.dim() != 2 || x.size(-1) != weight.size(1)) {
@@ -146,14 +220,246 @@ public final class Functional {
         return table.indexSelect(0, ids).reshape(shape);
     }
 
+    /**
+     * The rows of {@code table} for these ids, where the row {@code paddingIdx} stands for "nothing here": it is
+     * read like any other row, but no gradient flows to it, so training never changes it (PyTorch:
+     * {@code F.embedding(ids, table, padding_idx)}).
+     */
+    public static Tensor embedding(int[] ids, int[] idsShape, Tensor table, int paddingIdx) {
+        return Shaping.embedding(ids, idsShape, table, paddingIdx);
+    }
+
+    /**
+     * Adds numbers around a tensor (PyTorch: {@code F.pad(x, pad, mode, value)}). {@code pad} holds pairs
+     * (before, after), the first pair for the last axis, the next for the axis before it, and so on. The modes:
+     * "constant" fills with {@code value} (and a negative count cuts numbers away), "reflect" mirrors the tensor at
+     * its edge without repeating the edge, "replicate" repeats the edge, "circular" wraps around.
+     */
+    public static Tensor pad(Tensor x, int[] pad, String mode, double value) {
+        return Shaping.pad(x, pad, mode, value);
+    }
+
+    /** Padding with zeros. */
+    public static Tensor pad(Tensor x, int... pad) {
+        return Shaping.pad(x, pad, "constant", 0.0);
+    }
+
+    /**
+     * For each id a row of zeros with a 1 at the id's place (PyTorch: {@code F.one_hot}). The result has the shape
+     * of the ids plus one axis of {@code numClasses}; -1 takes the biggest id plus 1. PyTorch gives whole numbers;
+     * here they are 32-bit floats like everything else.
+     */
+    public static Tensor oneHot(int[] ids, int[] idsShape, int numClasses) {
+        return Shaping.oneHot(ids, idsShape, numClasses);
+    }
+
+    /** One row per id: the shape (ids, numClasses). */
+    public static Tensor oneHot(int[] ids, int numClasses) {
+        return Shaping.oneHot(ids, new int[] {ids.length}, numClasses);
+    }
+
+    /**
+     * Scales the numbers along one axis so that their length is 1 (PyTorch: {@code F.normalize(x, p, dim, eps)}):
+     * x / max(length, eps), where the length is (sum of |x|^p)^(1/p). A line of zeros stays zeros.
+     */
+    public static Tensor normalize(Tensor x, double p, int dim, double eps) {
+        return Shaping.normalize(x, p, dim, eps);
+    }
+
+    /** normalize with the usual length (p = 2) along axis 1 and eps = 1e-12: PyTorch's defaults. */
+    public static Tensor normalize(Tensor x) {
+        return Shaping.normalize(x, 2.0, 1, 1e-12);
+    }
+
+    /**
+     * For each output number k: x1 . A[k] . x2 + b[k], a weighted sum over every pair of one number of x1 and one
+     * of x2 (PyTorch: {@code F.bilinear}). The weight has the shape (out, in1, in2); the bias may be null. The two
+     * inputs have the same axes in front of their last one.
+     */
+    public static Tensor bilinear(Tensor first, Tensor second, Tensor weight, Tensor bias) {
+        return Shaping.bilinear(first, second, weight, bias);
+    }
+
+    /**
+     * Normalizes the channels in groups (PyTorch: {@code F.group_norm}): for each item of the batch, each group of
+     * channels has its mean taken off and is divided by its spread, over the group's channels and every place;
+     * then each channel is scaled by its weight and shifted by its bias (either may be null). The input has the
+     * shape (batch, channels, ...). Unlike BatchNorm it does not look at the other items of the batch.
+     */
+    public static Tensor groupNorm(Tensor x, int numGroups, Tensor weight, Tensor bias, double eps) {
+        return Shaping.groupNorm(x, numGroups, weight, bias, eps);
+    }
+
+    /**
+     * Attention (PyTorch: {@code F.scaled_dot_product_attention}): softmax(q k^T * scale + mask) v over the last two
+     * axes, with q (..., L, E), k (..., S, E), v (..., S, Ev) and the axes in front broadcast. {@code attnMask} is
+     * added to the scores (it may be null; -infinity shuts a place out; PyTorch's yes/no masks have True for "may
+     * attend", the opposite of a value to add, so turn one into 0 and -infinity first). {@code isCausal}: no query
+     * sees a key after its own place, counted from the top left (then attnMask must be null). Dropout with chance
+     * {@code dropoutP} on the weights, always, as in PyTorch: pass 0 outside training. A NaN {@code scale} means
+     * PyTorch's default, 1 / sqrt(E).
+     */
+    public static Tensor scaledDotProductAttention(Tensor q, Tensor k, Tensor v, Tensor attnMask, double dropoutP,
+                                                   boolean isCausal, double scale) {
+        if (!(dropoutP >= 0 && dropoutP <= 1)) {
+            throw new IllegalArgumentException("the dropout chance must be between 0 and 1, got " + dropoutP);
+        }
+        return Attention.attend(q, k, v, attnMask, dropoutP, isCausal, scale, null);
+    }
+
+    /** Attention with no mask, no dropout and the usual scale; causal when asked. */
+    public static Tensor scaledDotProductAttention(Tensor q, Tensor k, Tensor v, boolean isCausal) {
+        return Attention.attend(q, k, v, null, 0.0, isCausal, Double.NaN, null);
+    }
+
     /** The mean of the squared differences. */
     public static Tensor mseLoss(Tensor input, Tensor target) {
-        if (!input.shape().equals(target.shape())) {
-            throw new IllegalArgumentException("mseLoss needs two tensors of one shape, got " + input.shape() + " and "
-                                               + target.shape());
+        return Losses.mse(input, target, Reduction.MEAN);
+    }
+
+    /** The squared differences: all of them, their mean or their sum (PyTorch: {@code F.mse_loss(..., reduction)}). */
+    public static Tensor mseLoss(Tensor input, Tensor target, Reduction reduction) {
+        return Losses.mse(input, target, reduction);
+    }
+
+    /** The mean of the absolute differences (PyTorch: {@code F.l1_loss}). One far-off item pulls less than in mseLoss. */
+    public static Tensor l1Loss(Tensor input, Tensor target) {
+        return Losses.l1(input, target, Reduction.MEAN);
+    }
+
+    public static Tensor l1Loss(Tensor input, Tensor target, Reduction reduction) {
+        return Losses.l1(input, target, reduction);
+    }
+
+    /** {@link #smoothL1Loss(Tensor, Tensor, double, Reduction)} with beta = 1 and the mean. */
+    public static Tensor smoothL1Loss(Tensor input, Tensor target) {
+        return Losses.smoothL1(input, target, 1.0, Reduction.MEAN);
+    }
+
+    /**
+     * Squared for a small difference d, absolute for a big one: 0.5 * d^2 / beta where |d| is below beta,
+     * |d| - 0.5 * beta otherwise (PyTorch: {@code F.smooth_l1_loss}). With beta = 0 it is l1Loss.
+     */
+    public static Tensor smoothL1Loss(Tensor input, Tensor target, double beta, Reduction reduction) {
+        return Losses.smoothL1(input, target, beta, reduction);
+    }
+
+    /** {@link #huberLoss(Tensor, Tensor, double, Reduction)} with delta = 1 and the mean. */
+    public static Tensor huberLoss(Tensor input, Tensor target) {
+        return Losses.huber(input, target, 1.0, Reduction.MEAN);
+    }
+
+    /**
+     * 0.5 * d^2 where the difference |d| is at most delta, delta * (|d| - 0.5 * delta) otherwise (PyTorch:
+     * {@code F.huber_loss}): smoothL1Loss times delta.
+     */
+    public static Tensor huberLoss(Tensor input, Tensor target, double delta, Reduction reduction) {
+        return Losses.huber(input, target, delta, reduction);
+    }
+
+    /**
+     * The loss for log-probabilities and one right class per row (PyTorch: {@code F.nll_loss}): minus the input at
+     * the right class, times that class's weight when {@code weight} (one number per class, or null) is given. Rows
+     * whose target is {@code ignoreIndex} are left out. The mean divides by the sum of the counted rows' weights.
+     * The input has the shape (rows, classes); it is usually the result of logSoftmax.
+     */
+    public static Tensor nllLoss(Tensor logProbabilities, int[] targets, Tensor weight, int ignoreIndex,
+                                 Reduction reduction) {
+        return Losses.nll(logProbabilities, targets, weight, ignoreIndex, reduction);
+    }
+
+    /** nllLoss with no class weights, leaving out the target -100, and the mean: PyTorch's defaults. */
+    public static Tensor nllLoss(Tensor logProbabilities, int[] targets) {
+        return Losses.nll(logProbabilities, targets, null, -100, Reduction.MEAN);
+    }
+
+    /**
+     * The loss for a yes-or-no answer given as a probability (PyTorch: {@code F.binary_cross_entropy}):
+     * -(target * log(p) + (1 - target) * log(1 - p)) per number, times {@code weight} when it is given (null for
+     * none; it is broadcast). As in PyTorch a logarithm is never taken below -100, so p = 0 or 1 gives a big
+     * loss, not an infinite one. No gradient flows to the target.
+     */
+    public static Tensor binaryCrossEntropy(Tensor input, Tensor target, Tensor weight, Reduction reduction) {
+        return Losses.binaryCrossEntropy(input, target, weight, reduction);
+    }
+
+    public static Tensor binaryCrossEntropy(Tensor input, Tensor target) {
+        return Losses.binaryCrossEntropy(input, target, null, Reduction.MEAN);
+    }
+
+    /**
+     * The same loss from raw scores: the sigmoid is part of it, worked out in a way that cannot overflow (PyTorch:
+     * {@code F.binary_cross_entropy_with_logits}). {@code posWeight} (null for none; usually one number per class)
+     * multiplies the loss of the items whose target is 1: a way to make up for rare positives. No gradient flows
+     * to the target.
+     */
+    public static Tensor binaryCrossEntropyWithLogits(Tensor input, Tensor target, Tensor weight, Tensor posWeight,
+                                                      Reduction reduction) {
+        return Losses.binaryCrossEntropyWithLogits(input, target, weight, posWeight, reduction);
+    }
+
+    public static Tensor binaryCrossEntropyWithLogits(Tensor input, Tensor target) {
+        return Losses.binaryCrossEntropyWithLogits(input, target, null, null, Reduction.MEAN);
+    }
+
+    /**
+     * How far a spread of probabilities is from a target spread (PyTorch: {@code F.kl_div}). The input holds
+     * log-probabilities; the target holds probabilities, or their logarithms when {@code logTarget} is true. Per
+     * number: target * (log(target) - input), and 0 where the target is 0. {@code Reduction.BATCH_MEAN}, the sum
+     * divided by the number of rows, is the value the math books call the KL divergence. No gradient flows to
+     * the target.
+     */
+    public static Tensor klDiv(Tensor input, Tensor target, Reduction reduction, boolean logTarget) {
+        return Losses.klDiv(input, target, reduction, logTarget);
+    }
+
+    /** klDiv with the mean over every number and a target of probabilities: PyTorch's defaults. */
+    public static Tensor klDiv(Tensor input, Tensor target) {
+        return Losses.klDiv(input, target, Reduction.MEAN, false);
+    }
+
+    /**
+     * Pulls two rows of numbers to point the same way (label 1) or apart (label -1) (PyTorch:
+     * {@code F.cosine_embedding_loss}). With cos the cosine of the angle between the rows: 1 - cos for the label
+     * 1, max(0, cos - margin) for the label -1. The inputs have the shape (rows, numbers), the labels (rows).
+     */
+    public static Tensor cosineEmbeddingLoss(Tensor first, Tensor second, Tensor labels, double margin,
+                                             Reduction reduction) {
+        return Losses.cosineEmbedding(first, second, labels, margin, reduction);
+    }
+
+    /**
+     * Asks that the first number be above the second by at least the margin where the label is 1, and the other
+     * way round where it is -1 (PyTorch: {@code F.margin_ranking_loss}): max(0, -label * (first - second) + margin).
+     */
+    public static Tensor marginRankingLoss(Tensor first, Tensor second, Tensor labels, double margin,
+                                           Reduction reduction) {
+        return Losses.marginRanking(first, second, labels, margin, reduction);
+    }
+
+    /**
+     * Cross-entropy with every option of PyTorch's {@code F.cross_entropy}: {@code weight} holds one weight per
+     * class (null for none), rows whose target is {@code ignoreIndex} are left out, and {@code labelSmoothing}
+     * (0 to 1) moves that share of each target from the right class to an even spread over all classes, which
+     * keeps a model from becoming too sure. The mean divides by the sum of the counted rows' class weights.
+     * Scores of shape (rows, classes, d1, d2, ...), as for a picture where every pixel has a class, take one target
+     * per place, (rows, d1, d2, ...) laid out row after row; the reduction NONE gives that shape.
+     */
+    public static Tensor crossEntropy(Tensor scores, int[] targets, Tensor weight, int ignoreIndex,
+                                      Reduction reduction, double labelSmoothing) {
+        if (weight == null && reduction == Reduction.MEAN && labelSmoothing == 0.0) {
+            return crossEntropy(scores, targets, ignoreIndex);  // the plain case has its own, faster calculation
         }
-        Tensor difference = input.sub(target);
-        return difference.mul(difference).mean();
+        return Losses.crossEntropy(scores, targets, weight, ignoreIndex, reduction, labelSmoothing);
+    }
+
+    /**
+     * Cross-entropy against a probability for every class (rows that add up to 1), not one right class (PyTorch:
+     * {@code F.cross_entropy} with a target of the scores' shape). The mean divides by the number of rows.
+     */
+    public static Tensor crossEntropy(Tensor scores, Tensor probabilities, Tensor weight, Reduction reduction,
+                                      double labelSmoothing) {
+        return Losses.crossEntropy(scores, probabilities, weight, reduction, labelSmoothing);
     }
 
     /** {@link #crossEntropy(Tensor, int[], int)} that leaves out rows whose target is -100, as PyTorch does. */
@@ -168,10 +474,13 @@ public final class Functional {
      * target is {@code ignoreIndex} are not counted; with no row counted the loss is NaN, as in PyTorch.
      */
     public static Tensor crossEntropy(Tensor scores, int[] targets, int ignoreIndex) {
+        if (scores.dim() > 2) {  // (rows, classes, d1, ...): one target per place
+            return Losses.crossEntropy(scores, targets, null, ignoreIndex, Reduction.MEAN, 0.0);
+        }
         if (scores.dim() != 2 || scores.size(0) != targets.length) {
             throw new IllegalArgumentException("crossEntropy needs scores of shape (rows, classes) and one target per "
-                                               + "row; got " + scores.shape() + " and " + targets.length
-                                               + " targets (reshape a longer shape to two axes first)");
+                                               + "row, or (rows, classes, d1, ...) and one per place; got "
+                                               + scores.shape() + " and " + targets.length + " targets");
         }
         int rows = scores.size(0);
         int classes = scores.size(1);
@@ -329,7 +638,7 @@ public final class Functional {
         return x.mul(mask);
     }
 
-    // ----- images: tensors of shape (batch, channels, height, width)
+    // ----- images: tensors of shape (batch, channels, height, width); 1-D: (batch, channels, length)
 
     /**
      * A 2-D convolution (PyTorch: {@code F.conv2d}). A small window (the kernel) slides over each image; at every
@@ -342,198 +651,92 @@ public final class Functional {
      * matrix product. (PyTorch does the same.)
      */
     public static Tensor conv2d(Tensor x, Tensor weight, Tensor bias, int stride, int padding) {
-        return convolve(x, weight, bias, stride, padding);
+        return conv2d(x, weight, bias, new int[] {stride}, new int[] {padding}, new int[] {1}, 1);
     }
 
     /** A convolution with stride 1 and no padding; bias may be null. */
     public static Tensor conv2d(Tensor x, Tensor weight, Tensor bias) {
-        return convolve(x, weight, bias, 1, 0);
+        return conv2d(x, weight, bias, 1, 0);
     }
 
     /** A convolution with stride 1, no padding and no bias. */
     public static Tensor conv2d(Tensor x, Tensor weight) {
-        return convolve(x, weight, null, 1, 0);
-    }
-
-    private static Tensor convolve(Tensor x, Tensor weight, Tensor bias, int stride, int padding) {
-        image(x, "conv2d");
-        if (weight.dim() != 4 || x.size(1) != weight.size(1)) {
-            throw new IllegalArgumentException("a convolution for " + (weight.dim() == 4 ? weight.size(1) : "?")
-                                               + " channels got the shape " + x.shape());
-        }
-        int outChannels = weight.size(0);
-        if (x.size(2) == 0 || x.size(3) == 0) {
-            throw new IllegalArgumentException("conv2d needs an image with at least one pixel; got " + x.shape());
-        }
-        if (outChannels == 0 || x.size(1) == 0 || (bias != null && (bias.dim() != 1 || bias.size(0) != outChannels))) {
-            throw new IllegalArgumentException("a convolution needs at least one channel in and out, and a bias with "
-                                               + "one number per output channel; got the weight " + weight.shape()
-                                               + (bias == null ? "" : " and the bias " + bias.shape()));
-        }
-        int batch = x.size(0);
-        int channels = x.size(1);
-        int outHeight = outSize(x.size(2), weight.size(2), stride, padding);
-        int outWidth = outSize(x.size(3), weight.size(3), stride, padding);
-        int places = outHeight * outWidth;
-        int rowLength = channels * weight.size(2) * weight.size(3);
-        Windows windows = new Windows(channels, x.size(2), x.size(3), weight.size(2), weight.size(3), stride, padding,
-                                      outHeight, outWidth);
-        float[] in = x.data();
-        float[] b = bias == null ? null : bias.data();
-        // For each image, a table with one row per weight of a filter and one column per place the window stops
-        // at. The filters, a table (out, weights per filter), times that table give the image's result directly.
-        float[] columns = new float[batch * rowLength * places];
-        float[] out = new float[batch * outChannels * places];
-        Matrix filters = new Matrix(weight.data(), outChannels, rowLength);
-        images(batch, image -> {
-            windows.copy(in, image, columns, image * rowLength * places);
-            filters.timesInto(Matrix.part(columns, image * rowLength * places, rowLength, places), out,
-                              image * outChannels * places, true);
-            for (int o = 0; b != null && o < outChannels; o++) {
-                int at = (image * outChannels + o) * places;
-                for (int p = at; p < at + places; p++) {
-                    out[p] += b[o];
-                }
-            }
-        });
-        boolean forX = x.requiresGrad();
-        boolean forWeight = weight.requiresGrad();
-        Tensor[] parents = bias == null ? new Tensor[] {x, weight} : new Tensor[] {x, weight, bias};
-        return Tensor.result(out, Shape.of(batch, outChannels, outHeight, outWidth), parents, g -> {
-            float[] gx = forX ? new float[in.length] : null;
-            float[][] perImage = new float[batch][];
-            images(batch, image -> {
-                Matrix gImage = Matrix.part(g, image * outChannels * places, outChannels, places);
-                Matrix columnsOfImage = Matrix.part(columns, image * rowLength * places, rowLength, places);
-                if (forWeight) {  // gradient of the filters: the result's gradient times the windows
-                    perImage[image] = new float[outChannels * rowLength];
-                    gImage.timesInto(columnsOfImage.transpose(), perImage[image], 0, true);
-                }
-                if (forX) {  // gradient of the windows, then each pixel collects from all the windows it was in
-                    float[] gColumns = new float[rowLength * places];
-                    filters.transpose().timesInto(gImage, gColumns, 0, true);
-                    windows.addBack(gColumns, gx, image);
-                }
-            });
-            float[] gWeight = forWeight ? new float[outChannels * rowLength] : null;
-            for (int image = 0; forWeight && image < batch; image++) {  // in order: the same with any thread count
-                for (int i = 0; i < gWeight.length; i++) {
-                    gWeight[i] += perImage[image][i];
-                }
-            }
-            if (bias == null) {
-                return new float[][] {gx, gWeight};
-            }
-            float[] gBias = new float[outChannels];
-            for (int o = 0; o < outChannels; o++) {
-                double sum = 0;
-                for (int image = 0; image < batch; image++) {
-                    sum += Rows.sum(g, (image * outChannels + o) * places, places);
-                }
-                gBias[o] = (float) sum;
-            }
-            return new float[][] {gx, gWeight, gBias};
-        });
-    }
-
-    /** Something to do for one image of a batch. */
-    private interface PerImage {
-        void run(int image);
+        return conv2d(x, weight, null, 1, 0);
     }
 
     /**
-     * Runs the work for every image: the images side by side on the threads when there are at least as many images
-     * as threads (each image's matrix product then runs on its own thread), otherwise one image after the other
-     * (each product on all threads).
+     * A 2-D convolution with every option of PyTorch's {@code F.conv2d(x, weight, bias, stride, padding, dilation,
+     * groups)}: stride, padding and dilation are one number for both sides or two (height, width). Dilation spreads
+     * the window's weights that many pixels apart. With groups, the input channels and the filters are split into
+     * that many groups, and each group of filters sees only its own group of channels: the weight has the shape
+     * (out channels, in channels / groups, kernel height, kernel width).
      */
-    private static void images(int batch, PerImage work) {
-        if (batch < Threads.count()) {
-            for (int image = 0; image < batch; image++) {
-                work.run(image);
-            }
-            return;
-        }
-        Threads.parallelFor(batch, 1, (start, end) -> {
-            for (int image = start; image < end; image++) {
-                work.run(image);
-            }
-        });
+    public static Tensor conv2d(Tensor x, Tensor weight, Tensor bias, int[] stride, int[] padding, int[] dilation,
+                                int groups) {
+        return Convolution.convolve(x, weight, bias, convSettings(weight, stride, padding, dilation, groups));
     }
 
     /**
-     * Where the window of a convolution reads: for every weight of a filter (channel c, row i, column j of the
-     * window) and every place the window stops at, one number of the image, or 0 outside it (the padding).
+     * A 1-D convolution (PyTorch: {@code F.conv1d}): input (batch, channels, length), weight (out channels,
+     * in channels / groups, kernel); bias may be null.
      */
-    private record Windows(int channels, int height, int width, int kernelHeight, int kernelWidth, int stride,
-                           int padding, int outHeight, int outWidth) {
-        /**
-         * The table for one image, written from {@code to}: one row per weight (channel after channel, row after
-         * row of the window), one column per place. For one weight and one row of places, the numbers lie next to
-         * each other in the image (a stride apart), so they are copied as one run.
-         */
-        void copy(float[] in, int image, float[] columns, int to) {
-            int places = outHeight * outWidth;
-            for (int c = 0; c < channels; c++) {
-                for (int i = 0; i < kernelHeight; i++) {
-                    for (int j = 0; j < kernelWidth; j++) {
-                        int row = to + ((c * kernelHeight + i) * kernelWidth + j) * places;
-                        int first = firstInside(j);
-                        int end = endInside(j);
-                        for (int oy = 0; oy < outHeight; oy++) {
-                            int y = i + oy * stride - padding;  // the image row this weight reads for this row of places
-                            if (y < 0 || y >= height || end <= first) {
-                                continue;
-                            }
-                            int from = ((image * channels + c) * height + y) * width - padding + j;
-                            int at = row + oy * outWidth;
-                            if (stride == 1) {
-                                System.arraycopy(in, from + first, columns, at + first, end - first);
-                            } else {
-                                for (int ox = first; ox < end; ox++) {
-                                    columns[at + ox] = in[from + ox * stride];
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+    public static Tensor conv1d(Tensor x, Tensor weight, Tensor bias, int stride, int padding, int dilation,
+                                int groups) {
+        line(x, "conv1d");
+        if (weight.dim() != 3) {
+            throw new IllegalArgumentException("conv1d needs a weight (out, in / groups, kernel); got "
+                                               + weight.shape());
         }
+        return conv2d(x.unsqueeze(2), weight.unsqueeze(2), bias, new int[] {1, stride}, new int[] {0, padding},
+                      new int[] {1, dilation}, groups).squeeze(2);
+    }
 
-        /** The way back: every pixel of image {@code image} collects the gradients of all the windows it was in. */
-        void addBack(float[] gColumns, float[] back, int image) {
-            int places = outHeight * outWidth;
-            for (int c = 0; c < channels; c++) {
-                for (int i = 0; i < kernelHeight; i++) {
-                    for (int j = 0; j < kernelWidth; j++) {
-                        int row = ((c * kernelHeight + i) * kernelWidth + j) * places;
-                        int first = firstInside(j);
-                        int end = endInside(j);
-                        for (int oy = 0; oy < outHeight; oy++) {
-                            int y = i + oy * stride - padding;
-                            if (y < 0 || y >= height) {
-                                continue;
-                            }
-                            int to = ((image * channels + c) * height + y) * width - padding + j;
-                            int at = row + oy * outWidth;
-                            for (int ox = first; ox < end; ox++) {
-                                back[to + ox * stride] += gColumns[at + ox];
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    /** A 1-D convolution with stride 1, no padding, no dilation, one group; bias may be null. */
+    public static Tensor conv1d(Tensor x, Tensor weight, Tensor bias) {
+        return conv1d(x, weight, bias, 1, 0, 1, 1);
+    }
 
-        /** The first place along a row whose window column j lies inside the image. */
-        private int firstInside(int j) {
-            return padding > j ? (padding - j + stride - 1) / stride : 0;
-        }
+    /**
+     * The transposed convolution (PyTorch: {@code F.conv_transpose2d(x, weight, bias, stride, padding,
+     * output_padding, groups, dilation)}), the way back of a convolution: each input number spreads a weighted
+     * kernel-sized patch over the output. The weight has the shape (in channels, out channels / groups, kernel
+     * height, kernel width). An output side is (size - 1) * stride - 2 * padding + dilation * (kernel - 1) +
+     * outputPadding + 1; the output padding only says which of the sizes that a strided convolution maps to the
+     * same size is meant.
+     */
+    public static Tensor convTranspose2d(Tensor x, Tensor weight, Tensor bias, int[] stride, int[] padding,
+                                         int[] outputPadding, int groups, int[] dilation) {
+        return Convolution.convolveTransposed(x, weight, bias, convSettings(weight, stride, padding, dilation, groups),
+                                              Convolution.pair(outputPadding));
+    }
 
-        /** One past the last place along a row whose window column j lies inside the image. */
-        private int endInside(int j) {
-            int last = width - 1 + padding - j;
-            return last < 0 ? 0 : Math.min(outWidth, last / stride + 1);
+    /** A transposed convolution with stride 1, no padding, one group; bias may be null. */
+    public static Tensor convTranspose2d(Tensor x, Tensor weight, Tensor bias) {
+        int[] one = {1};
+        return convTranspose2d(x, weight, bias, one, new int[] {0}, new int[] {0}, 1, one);
+    }
+
+    /** The 1-D transposed convolution (PyTorch: {@code F.conv_transpose1d}): weight (in, out / groups, kernel). */
+    public static Tensor convTranspose1d(Tensor x, Tensor weight, Tensor bias, int stride, int padding,
+                                         int outputPadding, int groups, int dilation) {
+        line(x, "convTranspose1d");
+        if (weight.dim() != 3) {
+            throw new IllegalArgumentException("convTranspose1d needs a weight (in, out / groups, kernel); got "
+                                               + weight.shape());
         }
+        return convTranspose2d(x.unsqueeze(2), weight.unsqueeze(2), bias, new int[] {1, stride},
+                               new int[] {0, padding}, new int[] {0, outputPadding}, groups,
+                               new int[] {1, dilation}).squeeze(2);
+    }
+
+    private static Convolution.Settings convSettings(Tensor weight, int[] stride, int[] padding, int[] dilation,
+                                                     int groups) {
+        if (weight.dim() != 4) {
+            throw new IllegalArgumentException("a 2-D convolution needs a weight with four axes; got "
+                                               + weight.shape());
+        }
+        return new Convolution.Settings(new int[] {weight.size(2), weight.size(3)}, Convolution.pair(stride),
+                                        Convolution.pair(padding), Convolution.pair(dilation), groups);
     }
 
     /** Max pooling with squares side by side: the stride is the kernel size, and there is no padding. */
@@ -548,56 +751,65 @@ public final class Functional {
      * as the biggest, as in PyTorch.
      */
     public static Tensor maxPool2d(Tensor x, int kernelSize, int stride, int padding) {
-        image(x, "maxPool2d");
-        if (x.size(1) == 0 || x.size(2) == 0 || x.size(3) == 0) {
-            throw new IllegalArgumentException("maxPool2d needs at least one channel and one pixel; got " + x.shape());
-        }
-        if (padding * 2 > kernelSize) {
-            throw new IllegalArgumentException("the padding can be at most half the kernel size, as in PyTorch");
-        }
-        int planes = x.size(0) * x.size(1);
-        int height = x.size(2);
-        int width = x.size(3);
-        int outHeight = outSize(height, kernelSize, stride, padding);
-        int outWidth = outSize(width, kernelSize, stride, padding);
-        float[] in = x.data();
-        float[] best = new float[planes * outHeight * outWidth];
-        int[] places = new int[best.length];
-        Threads.parallelFor(planes, Math.max(1, Threads.PIECE / Math.max(1, height * width)), (start, end) -> {
-            for (int p = start; p < end; p++) {
-                for (int oy = 0; oy < outHeight; oy++) {
-                    for (int ox = 0; ox < outWidth; ox++) {
-                        int at = -1;
-                        for (int i = 0; i < kernelSize; i++) {
-                            int y = oy * stride - padding + i;
-                            if (y < 0 || y >= height) {
-                                continue;
-                            }
-                            for (int j = 0; j < kernelSize; j++) {
-                                int col = ox * stride - padding + j;
-                                if (col < 0 || col >= width) {
-                                    continue;
-                                }
-                                int here = (p * height + y) * width + col;
-                                if (at < 0 || in[here] > in[at] || (Float.isNaN(in[here]) && !Float.isNaN(in[at]))) {
-                                    at = here;
-                                }
-                            }
-                        }
-                        int to = (p * outHeight + oy) * outWidth + ox;
-                        places[to] = at;
-                        best[to] = in[at];
-                    }
-                }
-            }
-        });
-        return Tensor.result(best, Shape.of(x.size(0), x.size(1), outHeight, outWidth), new Tensor[] {x}, g -> {
-            float[] back = new float[in.length];
-            for (int i = 0; i < g.length; i++) {
-                back[places[i]] += g[i];
-            }
-            return new float[][] {back};
-        });
+        return maxPool2d(x, new int[] {kernelSize}, new int[] {stride}, new int[] {padding}, new int[] {1}, false);
+    }
+
+    /**
+     * Max pooling with every option of PyTorch's {@code F.max_pool2d}: each setting is one number for both sides or
+     * two (height, width). In ceil mode the last window may stick out past the image (but not start in the padding
+     * on the right), so no number at the end is left out.
+     */
+    public static Tensor maxPool2d(Tensor x, int[] kernelSize, int[] stride, int[] padding, int[] dilation,
+                                   boolean ceilMode) {
+        return Pooling.max(x, new Pooling.Settings(Convolution.pair(kernelSize), Convolution.pair(stride),
+                                                   Convolution.pair(padding), Convolution.pair(dilation), ceilMode));
+    }
+
+    /** Max pooling along the length of (batch, channels, length) (PyTorch: {@code F.max_pool1d}). */
+    public static Tensor maxPool1d(Tensor x, int kernelSize, int stride, int padding, int dilation, boolean ceilMode) {
+        line(x, "maxPool1d");
+        return maxPool2d(x.unsqueeze(2), new int[] {1, kernelSize}, new int[] {1, stride}, new int[] {0, padding},
+                         new int[] {1, dilation}, ceilMode).squeeze(2);
+    }
+
+    /**
+     * The mean under each window (PyTorch: {@code F.avg_pool2d(x, kernel, stride, padding, ceil_mode,
+     * count_include_pad)}). With {@code countIncludePad}, PyTorch's default, the padding counts as zeros in the
+     * mean; without, only the numbers of the image count.
+     */
+    public static Tensor avgPool2d(Tensor x, int[] kernelSize, int[] stride, int[] padding, boolean ceilMode,
+                                   boolean countIncludePad) {
+        return Pooling.average(x, new Pooling.Settings(Convolution.pair(kernelSize), Convolution.pair(stride),
+                                                       Convolution.pair(padding), new int[] {1, 1}, ceilMode),
+                               countIncludePad);
+    }
+
+    /** Average pooling with squares side by side: the stride is the kernel size, and there is no padding. */
+    public static Tensor avgPool2d(Tensor x, int kernelSize) {
+        int[] k = {kernelSize};
+        return avgPool2d(x, k, k, new int[] {0}, false, true);
+    }
+
+    /** Average pooling along the length of (batch, channels, length) (PyTorch: {@code F.avg_pool1d}). */
+    public static Tensor avgPool1d(Tensor x, int kernelSize, int stride, int padding, boolean ceilMode,
+                                   boolean countIncludePad) {
+        line(x, "avgPool1d");
+        return avgPool2d(x.unsqueeze(2), new int[] {1, kernelSize}, new int[] {1, stride}, new int[] {0, padding},
+                         ceilMode, countIncludePad).squeeze(2);
+    }
+
+    /**
+     * The mean over windows that split the image into the asked number of rows and columns of parts, whatever its
+     * size (PyTorch: {@code F.adaptive_avg_pool2d}); {@code adaptiveAvgPool2d(x, 1)} is the mean of each channel.
+     */
+    public static Tensor adaptiveAvgPool2d(Tensor x, int... outputSize) {
+        return Pooling.adaptiveAverage(x, Convolution.pair(outputSize));
+    }
+
+    /** The 1-D adaptive mean over (batch, channels, length) (PyTorch: {@code F.adaptive_avg_pool1d}). */
+    public static Tensor adaptiveAvgPool1d(Tensor x, int outputSize) {
+        line(x, "adaptiveAvgPool1d");
+        return adaptiveAvgPool2d(x.unsqueeze(2), 1, outputSize).squeeze(2);
     }
 
     /** How many places a window of this size has along one side: floor((size + 2 * padding - kernel) / stride) + 1. */
@@ -613,10 +825,10 @@ public final class Functional {
         return room / stride + 1;
     }
 
-    private static void image(Tensor x, String who) {
-        if (x.dim() != 4) {
-            throw new IllegalArgumentException(who + " needs the shape (batch, channels, height, width); got "
-                                               + x.shape() + " (for one image, add a batch axis: unsqueeze(0))");
+    private static void line(Tensor x, String who) {
+        if (x.dim() != 3) {
+            throw new IllegalArgumentException(who + " needs the shape (batch, channels, length); got " + x.shape()
+                                               + " (for one sequence, add a batch axis: unsqueeze(0))");
         }
     }
 }
