@@ -16,6 +16,11 @@ All notable changes to this project are documented here. The format follows
   `frac`, `sign`, `nanToNum`, `clamp`, `pow(tensor)`, `maximum`, `minimum`, `atan2`, `hypot`, `fmod`,
   `remainder`, `floorDivide`, `lerp`; comparisons and logic (`eq` ... `ge`, `logicalAnd` ..., `isnan`, `isclose`,
   `allclose`, `equal`); `Torch.where` and `maskedFill`. 213 new cases recorded from PyTorch 2.15 (`math.json`).
+- Moving, repeating, picking and placing numbers on every kind (`ShapeOps`): `view`, `expand`, `expandAs`,
+  `broadcastTo`, `repeat`, `tile`, `repeatInterleave`, `flatten(start, end)`, `unflatten`, `movedim`, `swapaxes`,
+  `flip`, `roll`, `slice(dim, start, end, step)` with Python's rules, `narrow`, `select` (`x[i]`), `split`, `chunk`,
+  `unbind`, `indexSelect` with an INT64 tensor, `gather`, `scatter`, `scatterAdd`, `maskedSelect`, `nonzero`,
+  `tril`, `triu`, `diagonal`, `diag`. 109 new cases recorded from PyTorch 2.15 (`shape.json`).
 
 ### Changed
 - Adam and AdamW update the weights in 32-bit floats, with the JDK's vector API when it is there (as PyTorch does
