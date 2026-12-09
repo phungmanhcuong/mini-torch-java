@@ -47,6 +47,50 @@ public final class Torch {
         return new Tensor(data, rows.length, columns);
     }
 
+    /**
+     * A FLOAT64 tensor of these numbers in this shape; without a shape, one axis. The array is copied. (Java's
+     * {@code double} is PyTorch's float64; PyTorch itself makes float32 from Python numbers unless asked.)
+     */
+    public static Tensor tensor(double[] data, int... shape) {
+        return Tensor.ofWide(data.clone(), DType.FLOAT64, shapeOr(shape, data.length));
+    }
+
+    /** An INT64 tensor of these whole numbers in this shape; without a shape, one axis. */
+    public static Tensor tensor(long[] data, int... shape) {
+        double[] values = new double[data.length];
+        for (int i = 0; i < values.length; i++) {
+            values[i] = data[i];
+        }
+        return Tensor.ofWide(values, DType.INT64, shapeOr(shape, data.length));
+    }
+
+    /** An INT64 tensor of these whole numbers in this shape; without a shape, one axis. */
+    public static Tensor tensor(int[] data, int... shape) {
+        double[] values = new double[data.length];
+        for (int i = 0; i < values.length; i++) {
+            values[i] = data[i];
+        }
+        return Tensor.ofWide(values, DType.INT64, shapeOr(shape, data.length));
+    }
+
+    /** A BOOL tensor of these in this shape; without a shape, one axis. */
+    public static Tensor tensor(boolean[] data, int... shape) {
+        double[] values = new double[data.length];
+        for (int i = 0; i < values.length; i++) {
+            values[i] = data[i] ? 1.0 : 0.0;
+        }
+        return Tensor.ofWide(values, DType.BOOL, shapeOr(shape, data.length));
+    }
+
+    /** One number of any kind, shape () (PyTorch: {@code torch.tensor(5, dtype=torch.int64)}). */
+    public static Tensor scalar(double value, DType kind) {
+        return Tensor.ofWide(new double[] {kind.cast(value)}, kind, Shape.of());
+    }
+
+    private static Shape shapeOr(int[] shape, int length) {
+        return shape.length == 0 ? Shape.of(length) : Shape.of(shape);
+    }
+
     public static Tensor zeros(int... shape) {
         return Tensor.zeros(shape);
     }

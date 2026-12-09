@@ -30,8 +30,12 @@ import java.util.Set;
  *
  * The numbers sit in one flat array, row after row (the last index changes fastest), as in PyTorch and NumPy.
  *
- * <p>What differs from PyTorch: numbers are always 32-bit floats, and whole numbers (token ids, class numbers) are
- * given as {@code int[]}. No operation of this class changes a tensor's numbers. Only an optimizer and the
+ * <p>The numbers are 32-bit floats unless another kind is asked for ({@link DType}: 64-bit floats, whole numbers,
+ * true/false). A 32-bit tensor keeps a {@code float[]} and runs the fast loops of this class; the other kinds keep
+ * their numbers as 64-bit floats and run the plain loops of {@link Wide}.
+ *
+ * <p>What differs from PyTorch: the layers take whole numbers (token ids, class numbers) as
+ * {@code int[]}. No operation of this class changes a tensor's numbers. Only an optimizer and the
  * weight-filling helpers do, by writing into {@link #data()}; a tensor made from a weight by reshape, flatten,
  * unsqueeze, squeeze or detach reads the same array, so it sees such a change. (transpose, t and permute copy,
  * except where they hand back the tensor itself.)
@@ -44,6 +48,14 @@ public class Tensor {
      */
     public interface PassBack {
         float[][] apply(float[] grad);
+    }
+
+    /**
+     * {@link PassBack} for an operation that works on any kind of number: the gradients are 64-bit arrays, whatever
+     * the tensor and its parents hold. The same rules: do not change the gradient given, hand over what is returned.
+     */
+    public interface WideBack {
+        double[][] apply(double[] grad);
     }
 
     /**
@@ -72,7 +84,7 @@ public class Tensor {
     private static final Back AS_IT_IS = null;
 
     /** The loops along one axis: {@code outer} blocks, each of {@code along} steps, each of {@code inner} numbers. */
-    private record Axis(int at, int outer, int along, int inner) {
+    record Axis(int at, int outer, int along, int inner) {
         int index(int o, int k, int i) {
             return (o * along + k) * inner + i;
         }
@@ -84,17 +96,21 @@ public class Tensor {
     /** Per thread, as in PyTorch: switching gradients off in one thread does not switch them off in another. */
     private static final ThreadLocal<Boolean> GRADIENTS_ON = ThreadLocal.withInitial(() -> Boolean.TRUE);
 
-    /** The numbers, row after row. Weights are changed in place by the optimizer; other tensors never change. */
+    /** The numbers of a FLOAT32 tensor, row after row; null for the other kinds. Weights are changed in place. */
     private final float[] data;
+    /** The numbers of a tensor that is not FLOAT32, as 64-bit floats; null for FLOAT32. */
+    private final double[] wide;
+    private final DType dtype;
     private final Shape shape;
-    /** The gradient after a backward pass (weights and inputs only), or null. */
-    private float[] grad;
+    /** The gradient after a backward pass (weights and inputs only), or null: a float[], or a double[] when wide. */
+    private Object grad;
     /** Whether a gradient is wanted. Weights set it (Parameter, a subclass); operations pass it on. */
     private boolean requiresGrad;
     private Tensor[] parents = NO_PARENTS;
     /** For each parent, whether it wanted a gradient when this tensor was made: a later change does not count. */
     private boolean[] wanted = NO_FLAGS;
     private PassBack passBack;
+    private WideBack wideBack;
 
     /** The numbers, row after row, in this shape. The array is used as it is, not copied. */
     public Tensor(float[] data, int... shape) {
@@ -106,7 +122,29 @@ public class Tensor {
             throw new IllegalArgumentException("the shape " + shape + " does not hold " + data.length + " numbers");
         }
         this.data = data;
+        this.wide = null;
+        this.dtype = DType.FLOAT32;
         this.shape = shape;
+    }
+
+    /** A tensor that is not FLOAT32, around its 64-bit numbers. */
+    private Tensor(double[] wide, DType dtype, Shape shape) {
+        if (wide.length != shape.count()) {
+            throw new IllegalArgumentException("the shape " + shape + " does not hold " + wide.length + " numbers");
+        }
+        this.data = null;
+        this.wide = wide;
+        this.dtype = dtype;
+        this.shape = shape;
+    }
+
+    /**
+     * A tensor of any kind from 64-bit numbers, row after row. For FLOAT32 they are copied into 32-bit floats; for
+     * the other kinds the array is used as it is, not copied, and its numbers must fit the kind (whole numbers for
+     * INT64, 1 or 0 for BOOL): {@link Torch#tensor(double[], int...)} and {@link #to} make sure of that.
+     */
+    static Tensor ofWide(double[] values, DType dtype, Shape shape) {
+        return dtype == DType.FLOAT32 ? new Tensor(Wide.narrow(values), shape) : new Tensor(values, dtype, shape);
     }
 
     /** One number, shape (). */
@@ -166,6 +204,40 @@ public class Tensor {
         return out;
     }
 
+    /**
+     * {@link #result(float[], Shape, Tensor[], PassBack)} for any kind of number: the numbers and the gradients are
+     * 64-bit arrays. The numbers are made to fit the kind first (see {@link DType#cast}). A result that is not
+     * floating-point never wants a gradient, and a parent that is not floating-point never gets one.
+     */
+    public static Tensor result(double[] values, DType dtype, Shape shape, Tensor[] parents, WideBack back) {
+        if (dtype == DType.BOOL || dtype == DType.INT64) {
+            for (int i = 0; i < values.length; i++) {
+                values[i] = dtype.cast(values[i]);
+            }
+        }
+        return made(values, dtype, shape, parents, back);
+    }
+
+    /** result() for numbers that fit the kind already, as they do when an operation only moves them around. */
+    static Tensor made(double[] values, DType dtype, Shape shape, Tensor[] parents, WideBack back) {
+        Tensor out = ofWide(values, dtype, shape);
+        if (dtype.isFloatingPoint() && GRADIENTS_ON.get()) {
+            boolean[] flags = new boolean[parents.length];
+            boolean any = false;
+            for (int p = 0; p < parents.length; p++) {
+                flags[p] = parents[p].requiresGrad;
+                any |= flags[p];
+            }
+            if (any) {
+                out.requiresGrad = true;
+                out.parents = parents;
+                out.wanted = flags;
+                out.wideBack = back;
+            }
+        }
+        return out;
+    }
+
     // ----- looking at a tensor
 
     public Shape shape() {
@@ -184,7 +256,22 @@ public class Tensor {
 
     /** How many numbers (PyTorch: {@code x.numel()}). */
     public int numel() {
-        return data.length;
+        return shape.count();
+    }
+
+    /** The kind of number this tensor holds (PyTorch: {@code x.dtype}). */
+    public DType dtype() {
+        return dtype;
+    }
+
+    /** The 32-bit array, or null when the tensor is not FLOAT32; for this package's own loops. */
+    float[] narrowData() {
+        return data;
+    }
+
+    /** The 64-bit array, or null when the tensor is FLOAT32; for this package's own loops. */
+    double[] wideData() {
+        return wide;
     }
 
     /**
@@ -193,12 +280,69 @@ public class Tensor {
      * new weight) writes to it, and never between a forward pass and its backward pass.
      */
     public float[] data() {
+        if (data == null) {
+            throw new IllegalStateException("data() is the float[] of a FLOAT32 tensor; this one is " + dtype
+                                            + ": use toDoubleArray(), toLongArray() or toBooleanArray()");
+        }
         return data;
     }
 
-    /** The gradient after a backward pass, as a tensor of the same shape; null when there is none. */
+    /** The numbers as a new array of 64-bit floats, whatever the kind (true is 1, false is 0). */
+    public double[] toDoubleArray() {
+        return wide != null ? wide.clone() : Wide.widen(data);
+    }
+
+    /** The numbers as a new array of 32-bit floats, whatever the kind. */
+    public float[] toFloatArray() {
+        return wide != null ? Wide.narrow(wide) : data.clone();
+    }
+
+    /** The numbers as a new array of whole numbers: a fraction is cut off, toward 0. */
+    public long[] toLongArray() {
+        long[] out = new long[numel()];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = (long) (wide != null ? wide[i] : data[i]);
+        }
+        return out;
+    }
+
+    /** {@link #toLongArray} as {@code int}: what the layers take as class numbers and token ids. */
+    public int[] toIntArray() {
+        int[] out = new int[numel()];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = (int) (wide != null ? wide[i] : data[i]);
+        }
+        return out;
+    }
+
+    /** The numbers as true (anything but 0) or false (0). */
+    public boolean[] toBooleanArray() {
+        boolean[] out = new boolean[numel()];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = (wide != null ? wide[i] : data[i]) != 0;
+        }
+        return out;
+    }
+
+    /**
+     * The same numbers as another kind (PyTorch: {@code x.to(torch.float64)}, {@code x.double()}, {@code x.long()}).
+     * This tensor itself when it has that kind already, as in PyTorch. Between the two floating-point kinds the
+     * gradient passes through; a whole-number or true/false result has none.
+     */
+    public Tensor to(DType kind) {
+        if (kind == dtype) {
+            return this;
+        }
+        double[] values = toDoubleArray();
+        return result(values, kind, shape, new Tensor[] {this}, g -> new double[][] {g});
+    }
+
+    /** The gradient after a backward pass, as a tensor of the same shape and kind; null when there is none. */
     public Tensor grad() {
-        return grad == null ? null : new Tensor(grad, shape);
+        if (grad == null) {
+            return null;
+        }
+        return grad instanceof float[] narrow ? new Tensor(narrow, shape) : new Tensor((double[]) grad, dtype, shape);
     }
 
     /** Forgets the gradient, so that the next backward pass starts from nothing (PyTorch: {@code x.grad = None}). */
@@ -218,7 +362,10 @@ public class Tensor {
      * that is switched off collects no gradient from then on.
      */
     public Tensor requiresGrad(boolean wanted) {
-        if (passBack != null) {
+        if (wanted && !dtype.isFloatingPoint()) {
+            throw new IllegalStateException("only a floating-point tensor can want a gradient; this one is " + dtype);
+        }
+        if (hasHistory()) {
             if (!wanted) {
                 throw new IllegalStateException("a tensor made by an operation follows its inputs; use detach() to "
                                                 + "cut it off");
@@ -229,28 +376,38 @@ public class Tensor {
         return this;
     }
 
-    /** The one number of a one-number tensor. */
+    /** Whether an operation made this tensor from inputs that want a gradient (PyTorch: {@code x.grad_fn} is set). */
+    private boolean hasHistory() {
+        return passBack != null || wideBack != null;
+    }
+
+    /** The one number of a one-number tensor, as a 32-bit float. */
     public float item() {
-        if (data.length != 1) {
+        return (float) itemDouble();
+    }
+
+    /** The one number of a one-number tensor of any kind, as a 64-bit float (true is 1, false is 0). */
+    public double itemDouble() {
+        if (numel() != 1) {
             throw new IllegalStateException("item() needs a tensor of one number; this one has shape " + shape);
         }
-        return data[0];
+        return wide != null ? wide[0] : data[0];
     }
 
     /** The same numbers, as a tensor that remembers nothing: no gradient flows through it. */
     public Tensor detach() {
-        return new Tensor(data, shape);
+        return wide != null ? new Tensor(wide, dtype, shape) : new Tensor(data, shape);
     }
 
     // ----- the backward pass
 
     /** backward() of a one-number tensor (a loss): its gradient is 1. */
     public void backward() {
-        if (data.length != 1) {
+        if (numel() != 1) {
             throw new IllegalStateException("backward() without a gradient needs a tensor of one number; this one has"
                                             + " shape " + shape);
         }
-        backward(new float[] {1f});
+        backward(wide != null ? (Object) new double[] {1.0} : new float[] {1f}, null);
     }
 
     /** backward() from a tensor of any shape: the gradient to start from has the same shape. */
@@ -259,7 +416,41 @@ public class Tensor {
             throw new IllegalArgumentException("the gradient has shape " + gradient.shape + ", but this tensor has "
                                                + shape);
         }
-        backward(gradient.data);
+        backward(wide != null ? (Object) gradient.toDoubleArray() : gradient.toFloatArray(), null);
+    }
+
+    /**
+     * The gradients of this tensor with respect to {@code inputs}, without touching anybody's .grad
+     * ({@link Autograd#grad}). {@code gradient} is the gradient to start from, or null for a one-number tensor.
+     * An input that this tensor does not depend on gets null.
+     */
+    Tensor[] gradients(Tensor gradient, Tensor[] inputs) {
+        if (gradient == null && numel() != 1) {
+            throw new IllegalStateException("a gradient to start from is needed unless the tensor is one number; "
+                                            + "this one has shape " + shape);
+        }
+        Tensor start = gradient != null ? gradient : new Tensor(new float[] {1f}, shape);
+        if (!start.shape.equals(shape)) {
+            throw new IllegalArgumentException("the gradient has shape " + start.shape + ", but this tensor has "
+                                               + shape);
+        }
+        Map<Tensor, Object> asked = new IdentityHashMap<>();
+        for (Tensor input : inputs) {
+            if (!input.requiresGrad) {
+                throw new IllegalArgumentException("one of the inputs does not want a gradient");
+            }
+            asked.put(input, null);
+        }
+        backward(wide != null ? (Object) start.toDoubleArray() : start.toFloatArray(), asked);
+        Tensor[] found = new Tensor[inputs.length];
+        for (int i = 0; i < inputs.length; i++) {
+            Object reached = asked.get(inputs[i]);
+            if (reached != null) {
+                found[i] = reached instanceof float[] narrow ? new Tensor(narrow.clone(), inputs[i].shape)
+                    : new Tensor(((double[]) reached).clone(), inputs[i].dtype, inputs[i].shape);
+            }
+        }
+        return found;
     }
 
     /**
@@ -269,43 +460,70 @@ public class Tensor {
      *
      * <p>Why the order matters: if a weight is used twice, it must wait until both uses have passed their gradients
      * back; {@code waiting} adds them up. Going through {@link #inOrder()} backwards makes sure of that.
+     *
+     * <p>With {@code asked} (PyTorch: {@code torch.autograd.grad}) nobody's .grad changes: the gradient that reaches
+     * each tensor of that map is put into the map instead.
      */
-    private void backward(float[] gradient) {
+    private void backward(Object gradient, Map<Tensor, Object> asked) {
         if (!requiresGrad) {
             throw new IllegalStateException("backward() needs a tensor that leads back to weights; this one was made "
                                             + "without gradients (inside noGrad(), by detach(), or from plain numbers)");
         }
-        Map<Tensor, float[]> waiting = new IdentityHashMap<>();  // gradients that reached a tensor, not passed on yet
-        Set<float[]> kept = Collections.newSetFromMap(new IdentityHashMap<>());  // arrays a weight has kept as its own
-        waiting.put(this, gradient.clone());
+        Map<Tensor, Object> waiting = new IdentityHashMap<>();  // gradients that reached a tensor, not passed on yet
+        Set<Object> kept = Collections.newSetFromMap(new IdentityHashMap<>());  // arrays a weight has kept as its own
+        waiting.put(this, gradient);  // an array of this call's own
         List<Tensor> order = inOrder();
         for (int i = order.size() - 1; i >= 0; i--) {  // from the loss back toward the weights
             Tensor node = order.get(i);
-            float[] nodeGrad = waiting.remove(node);
+            Object nodeGrad = waiting.remove(node);
             if (nodeGrad == null) {
                 continue;
             }
-            if (node.passBack == null) {  // a weight or an input: keep its gradient, always in an array of its own
-                if (node.requiresGrad) {  // not if it was switched off since the operation, as in PyTorch
+            if (asked != null && asked.containsKey(node)) {
+                asked.put(node, nodeGrad);
+            }
+            if (!node.hasHistory()) {  // a weight or an input: keep its gradient, always in an array of its own
+                // not if it was switched off since the operation, as in PyTorch
+                if (asked == null && node.requiresGrad) {
                     // One array can arrive at two weights (a + b hands the same gradient to both): the first one
                     // keeps it, the second one gets a copy.
                     node.grad = node.grad != null ? plus(node.grad, nodeGrad)
-                                                  : kept.add(nodeGrad) ? nodeGrad : nodeGrad.clone();
+                                                  : kept.add(nodeGrad) ? nodeGrad : Wide.copy(nodeGrad);
                 }
                 continue;
             }
-            float[][] parentGrads = node.passBack.apply(nodeGrad);
+            Object[] parentGrads = node.passBack(nodeGrad);
             for (int p = 0; p < node.parents.length; p++) {
                 Tensor parent = node.parents[p];
                 if (parentGrads[p] != null && node.wanted[p]) {
-                    float[] before = waiting.get(parent);
+                    Object before = waiting.get(parent);
                     waiting.put(parent, before == null ? parentGrads[p] : plus(before, parentGrads[p]));
                 }
             }
         }
     }
 
+    /**
+     * This tensor's gradient passed back to its parents: each parent gets an array of its own kind (float[] for a
+     * FLOAT32 parent, double[] otherwise), or null.
+     */
+    private Object[] passBack(Object nodeGrad) {
+        if (passBack != null) {  // a fast 32-bit operation: this tensor and its parents are all FLOAT32
+            return passBack.apply((float[]) nodeGrad);
+        }
+        double[][] back = wideBack.apply(nodeGrad instanceof float[] narrow ? Wide.widen(narrow) : (double[]) nodeGrad);
+        Object[] typed = new Object[back.length];
+        for (int p = 0; p < back.length; p++) {
+            typed[p] = back[p] != null && parents[p].wide == null ? Wide.narrow(back[p]) : back[p];
+        }
+        return typed;
+    }
+
     /** A new array: a + b, number by number. (Never in place: one gradient array can be handed to two parents.) */
+    private static Object plus(Object a, Object b) {
+        return a instanceof float[] narrow ? plus(narrow, (float[]) b) : Wide.plus((double[]) a, (double[]) b);
+    }
+
     private static float[] plus(float[] a, float[] b) {
         float[] sum = new float[a.length];
         Threads.parallelFor(sum.length, Threads.PIECE, (start, end) -> {
@@ -375,6 +593,9 @@ public class Tensor {
     }
 
     public Tensor add(Tensor other) {
+        if (wide != null || other.wide != null) {
+            return WideOps.add(this, other);
+        }
         return binary(other, (a, b, y, start, end) -> {
             for (int i = start; i < end; i++) {
                 y[i] = a[i] + b[i];
@@ -383,6 +604,9 @@ public class Tensor {
     }
 
     public Tensor sub(Tensor other) {
+        if (wide != null || other.wide != null) {
+            return WideOps.sub(this, other);
+        }
         return binary(other, (a, b, y, start, end) -> {
             for (int i = start; i < end; i++) {
                 y[i] = a[i] - b[i];
@@ -395,6 +619,9 @@ public class Tensor {
     }
 
     public Tensor mul(Tensor other) {
+        if (wide != null || other.wide != null) {
+            return WideOps.mul(this, other);
+        }
         return binary(other, (a, b, y, start, end) -> {
             for (int i = start; i < end; i++) {
                 y[i] = a[i] * b[i];
@@ -411,6 +638,9 @@ public class Tensor {
     }
 
     public Tensor div(Tensor other) {
+        if (wide != null || other.wide != null) {
+            return WideOps.div(this, other);
+        }
         // For a: g / b, not g * (1 / b), and for b: a / b / b, not a / (b * b). With a very small or very big b the
         // other forms overflow or round to 0 where the gradient itself still fits in a 32-bit number.
         return binary(other, (a, b, y, start, end) -> {
@@ -441,6 +671,9 @@ public class Tensor {
     // A plain number is taken as a double, so that a.mul(2.5) compiles, and used as a 32-bit float, as PyTorch does.
 
     public Tensor add(double number) {
+        if (wide != null) {
+            return WideOps.add(this, number, false);
+        }
         float n = (float) number;
         return unary((x, y, start, end) -> {
             for (int i = start; i < end; i++) {
@@ -450,6 +683,9 @@ public class Tensor {
     }
 
     public Tensor sub(double number) {
+        if (wide != null) {
+            return WideOps.sub(this, number, false);
+        }
         float n = (float) number;
         return unary((x, y, start, end) -> {
             for (int i = start; i < end; i++) {
@@ -459,6 +695,9 @@ public class Tensor {
     }
 
     public Tensor mul(double number) {
+        if (wide != null) {
+            return WideOps.mul(this, number, false);
+        }
         float n = (float) number;
         return unary((x, y, start, end) -> {
             for (int i = start; i < end; i++) {
@@ -472,6 +711,9 @@ public class Tensor {
     }
 
     public Tensor div(double number) {
+        if (wide != null) {
+            return WideOps.div(this, number);
+        }
         float n = (float) number;
         return unary((x, y, start, end) -> {
             for (int i = start; i < end; i++) {
@@ -484,7 +726,30 @@ public class Tensor {
         });
     }
 
+    // A whole number is taken as a long: whole numbers plus a whole number stay whole (INT64), as in PyTorch, while
+    // whole numbers plus 2.5 or 2.0 give FLOAT32. For a floating-point tensor both do the same.
+
+    public Tensor add(long number) {
+        return wide != null ? WideOps.add(this, number, true) : add((double) number);
+    }
+
+    public Tensor sub(long number) {
+        return wide != null ? WideOps.sub(this, number, true) : sub((double) number);
+    }
+
+    public Tensor mul(long number) {
+        return wide != null ? WideOps.mul(this, number, true) : mul((double) number);
+    }
+
+    /** x to a whole power: whole numbers stay whole (INT64), as in PyTorch; a negative power of them is refused. */
+    public Tensor pow(long power) {
+        return wide != null ? WideOps.pow(this, power, true) : pow((double) power);
+    }
+
     public Tensor neg() {
+        if (wide != null) {
+            return WideOps.neg(this);
+        }
         return unary((x, y, start, end) -> {
             for (int i = start; i < end; i++) {
                 y[i] = -x[i];
@@ -498,6 +763,9 @@ public class Tensor {
 
     /** x to the power p. The slope is p times x to the power p - 1; for p = 0 it is 0 everywhere, as in PyTorch. */
     public Tensor pow(double power) {
+        if (wide != null) {
+            return WideOps.pow(this, power, false);
+        }
         float p = (float) power;
         if (p == 0f) {  // x to the power 0 is 1 everywhere: no gradient at all, whatever arrives (PyTorch does the same)
             float[] ones = new float[data.length];
@@ -516,6 +784,9 @@ public class Tensor {
     }
 
     public Tensor exp() {
+        if (wide != null) {
+            return WideOps.exp(this);
+        }
         return unary((x, y, start, end) -> {
             for (int i = start; i < end; i++) {
                 y[i] = (float) Math.exp(x[i]);
@@ -529,6 +800,9 @@ public class Tensor {
 
     /** The natural logarithm. */
     public Tensor log() {
+        if (wide != null) {
+            return WideOps.log(this);
+        }
         return unary((x, y, start, end) -> {
             for (int i = start; i < end; i++) {
                 y[i] = (float) Math.log(x[i]);
@@ -541,6 +815,9 @@ public class Tensor {
     }
 
     public Tensor sqrt() {
+        if (wide != null) {
+            return WideOps.sqrt(this);
+        }
         return unary((x, y, start, end) -> {
             for (int i = start; i < end; i++) {
                 y[i] = (float) Math.sqrt(x[i]);
@@ -554,6 +831,9 @@ public class Tensor {
 
     /** The size of each number without its sign. The slope at 0 is 0, as in PyTorch. */
     public Tensor abs() {
+        if (wide != null) {
+            return WideOps.abs(this);
+        }
         return unary((x, y, start, end) -> {
             for (int i = start; i < end; i++) {
                 y[i] = Math.abs(x[i]);
@@ -571,6 +851,9 @@ public class Tensor {
      * that it is not hidden.
      */
     public Tensor relu() {
+        if (wide != null) {
+            return WideOps.relu(this);
+        }
         float[] x = data;
         float[] y = new float[x.length];
         for (int i = 0; i < y.length; i++) {
@@ -586,6 +869,9 @@ public class Tensor {
     }
 
     public Tensor tanh() {
+        if (wide != null) {
+            return WideOps.tanh(this);
+        }
         return unary((x, y, start, end) -> {
             for (int i = start; i < end; i++) {
                 y[i] = (float) Math.tanh(x[i]);
@@ -599,6 +885,9 @@ public class Tensor {
 
     /** 1 / (1 + e^-x): any number becomes a number between 0 and 1. */
     public Tensor sigmoid() {
+        if (wide != null) {
+            return WideOps.sigmoid(this);
+        }
         return unary((x, y, start, end) -> {
             for (int i = start; i < end; i++) {
                 y[i] = (float) (1.0 / (1.0 + Math.exp(-x[i])));
@@ -616,6 +905,9 @@ public class Tensor {
      * run in 32-bit floats, several numbers per instruction ({@link VectorRows}); without it, one number at a time.
      */
     public Tensor silu() {
+        if (wide != null) {
+            return WideOps.silu(this);
+        }
         if (Matrix.VECTORS) {
             return unary(VectorRows::silu, (g, x, y, back, start, end) -> VectorRows.siluBack(g, x, back, start, end));
         }
@@ -662,6 +954,9 @@ public class Tensor {
         if (k != other.size(-2)) {
             throw new IllegalArgumentException("cannot multiply " + shape + " by " + other.shape + ": the first one's "
                                                + "last size must match the second one's size before the last");
+        }
+        if (wide != null || other.wide != null) {
+            return WideOps.matmul(this, other);
         }
         boolean forThis = requiresGrad;
         boolean forOther = other.requiresGrad;
@@ -739,11 +1034,14 @@ public class Tensor {
                 throw new IllegalArgumentException("-1 cannot be worked out next to a size of 0 in "
                                                    + Arrays.toString(newShape));
             }
-            sizes[unknown] = (int) (data.length / known);
+            sizes[unknown] = (int) (numel() / known);
         }
         Shape reshaped = Shape.of(sizes);
-        if (reshaped.count() != data.length) {
+        if (reshaped.count() != numel()) {
             throw new IllegalArgumentException("cannot reshape " + shape + " into " + Arrays.toString(newShape));
+        }
+        if (wide != null) {
+            return made(wide, dtype, reshaped, new Tensor[] {this}, g -> new double[][] {g});
         }
         return result(data, reshaped, new Tensor[] {this}, g -> new float[][] {g});
     }
@@ -847,6 +1145,9 @@ public class Tensor {
             sizes[i] = size(from[i]);
         }
         Shape out = Shape.of(sizes);
+        if (wide != null) {
+            return Wide.pick(this, out, Broadcast.permuted(shape, from));
+        }
         return result(Broadcast.permute(data, shape, from), out, new Tensor[] {this},
             g -> new float[][] {Broadcast.permute(g, out, back)});
     }
@@ -859,6 +1160,9 @@ public class Tensor {
         Axis axis = axisOf(shape, shape.axis(dim));
         if (start < 0 || end > axis.along || start > end) {
             throw new IndexOutOfBoundsException("slice " + start + ".." + end + " of an axis of size " + axis.along);
+        }
+        if (wide != null) {
+            return Wide.pick(this, shape.with(axis.at, end - start), WideOps.along(axis, WideOps.range(start, end)));
         }
         int kept = end - start;
         int run = kept * axis.inner;
@@ -886,7 +1190,7 @@ public class Tensor {
             if (index.length != 1 || index[0] != 0) {
                 throw new IndexOutOfBoundsException("one number has only the entry 0");
             }
-            return result(data.clone(), shape, new Tensor[] {this}, g -> new float[][] {g});  // a copy, as always here
+            return Wide.pick(this, shape, new int[] {0});  // a copy, as always here
         }
         Axis axis = axisOf(shape, shape.axis(dim));
         for (int at : index) {
@@ -895,6 +1199,9 @@ public class Tensor {
             }
         }
         int[] picks = index.clone();
+        if (wide != null) {
+            return Wide.pick(this, shape.with(axis.at, picks.length), WideOps.along(axis, picks));
+        }
         float[] picked = new float[axis.outer * picks.length * axis.inner];
         for (int o = 0; o < axis.outer; o++) {
             for (int r = 0; r < picks.length; r++) {
@@ -929,7 +1236,9 @@ public class Tensor {
         Shape first = parts[0].shape;
         int at = first.axis(dim);
         int total = 0;
+        boolean anyWide = false;
         for (Tensor part : parts) {
+            anyWide |= part.wide != null;
             if (part.dim() != first.rank() || !part.shape.with(at, 0).equals(first.with(at, 0))) {
                 throw new IllegalArgumentException("cat along axis " + at + ": " + part.shape + " does not fit "
                                                    + first);
@@ -937,6 +1246,9 @@ public class Tensor {
             total += part.size(at);
         }
         Shape out = first.with(at, total);
+        if (anyWide) {
+            return WideOps.cat(parts, at, out);
+        }
         Axis whole = axisOf(out, at);
         float[] joined = new float[out.count()];
         int offset = 0;
@@ -966,6 +1278,9 @@ public class Tensor {
 
     /** The sum of every number, as one number. */
     public Tensor sum() {
+        if (wide != null) {
+            return WideOps.sum(this);
+        }
         double total = 0;
         for (int at = 0; at < data.length; at += SUM_PIECE) {  // piece by piece, so that long sums stay exact
             total += Rows.sum(data, at, Math.min(SUM_PIECE, data.length - at));
@@ -980,6 +1295,9 @@ public class Tensor {
     /** The sums along one axis (-1 is the last); keepDim keeps that axis with size 1. */
     public Tensor sum(int dim, boolean keepDim) {
         Axis axis = axis(dim);
+        if (wide != null) {
+            return WideOps.sum(this, axis, keepDim);
+        }
         float[] sums = new float[axis.outer * axis.inner];
         for (int o = 0; o < axis.outer; o++) {
             for (int i = 0; i < axis.inner; i++) {
@@ -1008,12 +1326,22 @@ public class Tensor {
 
     /** The mean of every number. */
     public Tensor mean() {
-        return sum().div((float) data.length);
+        floatsOnly("mean");
+        return sum().div((double) numel());
     }
 
     /** The means along one axis. */
     public Tensor mean(int dim, boolean keepDim) {
-        return sum(dim, keepDim).div(axis(dim).along);
+        floatsOnly("mean");
+        return sum(dim, keepDim).div((double) axis(dim).along);
+    }
+
+    /** Refuses whole numbers and true/false where PyTorch refuses them. */
+    private void floatsOnly(String operation) {
+        if (!dtype.isFloatingPoint()) {
+            throw new IllegalStateException(operation + " needs floating-point numbers, as in PyTorch; this tensor "
+                                            + "is " + dtype + ": use to(DType.FLOAT32) first");
+        }
     }
 
     public Tensor mean(int dim) {
@@ -1027,6 +1355,9 @@ public class Tensor {
      * gradient, as in PyTorch. If any number is a NaN, the result is a NaN.
      */
     public Tensor max() {
+        if (wide != null) {
+            return WideOps.max(this);
+        }
         if (data.length == 0) {
             throw new IllegalStateException("max() of a tensor with no numbers");
         }
@@ -1063,6 +1394,9 @@ public class Tensor {
      */
     public Tensor max(int dim, boolean keepDim) {
         Axis axis = axis(dim);
+        if (wide != null) {
+            return WideOps.max(this, axis, keepDim);
+        }
         int[] places = places(axis);
         float[] best = new float[places.length];
         for (int o = 0; o < axis.outer; o++) {
@@ -1092,10 +1426,13 @@ public class Tensor {
 
     /** The place of the biggest of all the numbers, counting row after row from 0; the first one on a tie. */
     public int argmax() {
-        return places(new Axis(0, 1, data.length, 1))[0];
+        return places(new Axis(0, 1, numel(), 1))[0];
     }
 
     private int[] places(Axis axis) {
+        if (wide != null) {
+            return WideOps.places(wide, axis);
+        }
         if (axis.along == 0) {
             throw new IllegalStateException("the biggest number along an axis of size 0");
         }
@@ -1124,6 +1461,9 @@ public class Tensor {
      */
     public Tensor softmax(int dim) {
         Axis axis = axis(dim);
+        if (wide != null) {
+            return WideOps.softmax(this, axis);
+        }
         float[] y = new float[data.length];
         int n = axis.along;
         boolean rows = axis.inner == 1;  // the last axis: each line is a row of numbers next to each other
@@ -1173,6 +1513,9 @@ public class Tensor {
     /** The logarithm of {@link #softmax}, worked out directly: exact even where softmax would round to 0. */
     public Tensor logSoftmax(int dim) {
         Axis axis = axis(dim);
+        if (wide != null) {
+            return WideOps.logSoftmax(this, axis);
+        }
         float[] y = new float[data.length];
         int n = axis.along;
         boolean rows = axis.inner == 1;
@@ -1249,7 +1592,7 @@ public class Tensor {
     // ----- helpers
 
     /** The loops along an axis. One number (shape ()) counts as an axis of size 1 named 0 or -1, as in PyTorch. */
-    private Axis axis(int dim) {
+    Axis axis(int dim) {
         if (shape.rank() == 0) {
             if (dim != 0 && dim != -1) {
                 throw new IndexOutOfBoundsException("no axis " + dim + " in one number (only 0 and -1)");
@@ -1259,7 +1602,7 @@ public class Tensor {
         return axisOf(shape, shape.axis(dim));
     }
 
-    private static Axis axisOf(Shape shape, int at) {
+    static Axis axisOf(Shape shape, int at) {
         int outer = 1;
         int inner = 1;
         for (int i = 0; i < at; i++) {
@@ -1271,7 +1614,7 @@ public class Tensor {
         return new Axis(at, outer, shape.dim(at), inner);
     }
 
-    private Shape reduced(Axis axis, boolean keepDim) {
+    Shape reduced(Axis axis, boolean keepDim) {
         if (axis.at < 0) {
             return shape;  // one number stays one number
         }
@@ -1281,10 +1624,21 @@ public class Tensor {
     /** For example "tensor(shape=(2, 3), [1.0, 2.0, 3.0, 4.0, 5.0, 6.0])"; a long tensor shows its first 8 numbers. */
     @Override
     public String toString() {
-        StringBuilder text = new StringBuilder("tensor(shape=").append(shape).append(", [");
-        for (int i = 0; i < Math.min(8, data.length); i++) {
-            text.append(i == 0 ? "" : ", ").append(data[i]);
+        StringBuilder text = new StringBuilder("tensor(shape=").append(shape);
+        if (wide != null) {
+            text.append(", dtype=").append(dtype);
         }
-        return text.append(data.length > 8 ? ", ...])" : "])").toString();
+        text.append(", [");
+        for (int i = 0; i < Math.min(8, numel()); i++) {
+            text.append(i == 0 ? "" : ", ");
+            if (wide == null) {
+                text.append(data[i]);
+            } else if (dtype == DType.FLOAT64) {
+                text.append(wide[i]);
+            } else {
+                text.append(dtype == DType.BOOL ? String.valueOf(wide[i] != 0) : String.valueOf((long) wide[i]));
+            }
+        }
+        return text.append(numel() > 8 ? ", ...])" : "])").toString();
     }
 }
