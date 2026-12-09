@@ -6,6 +6,9 @@ operators for classes and no named arguments, so `a + b` is `a.add(b)` and optio
 | PyTorch | Here | Notes |
 |---|---|---|
 | `torch.tensor([[1., 2.], [3., 4.]])` | `Torch.tensor(new float[][] {{1, 2}, {3, 4}})` | one number, shape (): `Torch.scalar(2.5)` (`Torch.tensor(5f)` has shape (1), not ()); one axis: `Torch.tensor(1f, 2.5f, 3f)`; any shape: `Torch.tensor(new float[] {0, 1, 1, 0}, 4, 1)`. A decimal number given to `Torch.tensor` needs an `f` |
+| `torch.tensor(data, dtype=torch.float64)`, `torch.int64`, `torch.bool` | `Torch.tensor(double[] data, shape...)`, `Torch.tensor(long[] data, shape...)`, `Torch.tensor(boolean[] data, shape...)` | the Java array says the kind; without a shape the tensor has one axis; one number: `Torch.scalar(5, DType.INT64)` |
+| `x.dtype`, `x.to(torch.float64)`, `x.double()`, `x.long()` | `x.dtype()`, `x.to(DType.FLOAT64)`, `x.to(DType.INT64)` | kinds: `DType.FLOAT32` (the default), `FLOAT64`, `INT64`, `BOOL`; mixed kinds follow PyTorch's promotion |
+| `x.tolist()`, `x.numpy()` | `x.toDoubleArray()`, `x.toFloatArray()`, `x.toLongArray()`, `x.toIntArray()`, `x.toBooleanArray()` | copies, row after row |
 | `torch.zeros(2, 3)`, `ones`, `randn`, `rand` | `Torch.zeros(2, 3)`, ... | |
 | `torch.arange(5)`, `torch.randperm(5)` | `Torch.arange(5)`, `Torch.randperm(5)` | `randperm` gives an `int[]` |
 | `torch.full((2, 3), 5.0)` | `Torch.full(new int[] {2, 3}, 5.0)` | the shape, then the value |
@@ -25,6 +28,8 @@ operators for classes and no named arguments, so `a + b` is `a.add(b)` and optio
 | (no twin) | `x.data()` | the tensor's own `float[]`, not a copy and not PyTorch's `x.data`: read it, do not write to it |
 | `x.requires_grad_(True)`, `x.grad`, `x.detach()` | `x.requiresGrad(true)`, `x.grad()`, `x.detach()` | `requiresGrad(true)` changes `x` itself and returns it |
 | `loss.backward()` | `loss.backward()` | |
+| `torch.autograd.grad(loss, [x, w])` | `Autograd.grad(loss, x, w)` | new tensors; nobody's `.grad` changes |
+| `torch.autograd.gradcheck(f, inputs)` | `Autograd.gradcheck(f, inputs...)` | `f` takes a `Tensor[]`; the inputs are FLOAT64 |
 | `torch.nn.Module`, `Parameter`, `Sequential` | `Module`, `Parameter`, `Sequential` | |
 | `Linear`, `Embedding`, `LayerNorm`, `Dropout`, `ReLU`, `Tanh`, `Sigmoid`, `Flatten` | the same | as in PyTorch, the `Flatten` layer keeps the batch axis (`x.flatten(1)`), while `x.flatten()` makes one axis of everything |
 | `Conv2d(1, 8, 3, padding=1, bias=False)` | `new Conv2d(1, 8, 3, 1, 1, false)` | in, out, kernel, stride, padding, bias: Java has no named arguments |

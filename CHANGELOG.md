@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Number types (`DType`): 64-bit floats, whole numbers (`INT64`) and true/false next to 32-bit floats, with
+  PyTorch's promotion rules, `x.to(dtype)`, and every existing operation and gradient on them. FLOAT32 tensors
+  keep their fast loops; the other kinds run plain 64-bit loops (`Wide`). `Autograd.grad` and `Autograd.gradcheck`
+  (central differences in 64 bits). 171 new cases recorded from PyTorch 2.15 (`tools/record_tensor_fixtures.py`).
+  What PyTorch has and what is here, row by row: [docs/pytorch-parity.md](docs/pytorch-parity.md).
+
 ### Changed
 - Adam and AdamW update the weights in 32-bit floats, with the JDK's vector API when it is there (as PyTorch does
   for float32 weights). One step over 8 million weights: 96.7 ms before, 14.6 ms after on one ARM core. A SmolLM2

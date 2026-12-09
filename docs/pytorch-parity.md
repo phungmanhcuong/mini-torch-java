@@ -15,7 +15,7 @@ when the pull request that changes it merges.
 
 | PyTorch | Status | Priority | Notes |
 |---|---|---|---|
-| `torch.tensor(data)` | partial | high | `Torch.tensor(float...)`, `float[][]`, `(float[], shape)`, `Torch.scalar`; 32-bit floats only |
+| `torch.tensor(data)` | have | high | `Torch.tensor(float...)`, `float[][]`, `(float[], shape)`, `Torch.scalar`; `Torch.tensor(double[] / long[] / int[] / boolean[], shape...)` and `Torch.scalar(value, dtype)` for the other kinds |
 | `torch.zeros`, `ones` | have | high | |
 | `torch.full` | have | high | `Torch.full(int[] shape, value)` |
 | `torch.arange(end)` | partial | high | only `arange(end)`; no start, step, dtype |
@@ -34,14 +34,14 @@ when the pull request that changes it merges.
 
 | PyTorch | Status | Priority | Notes |
 |---|---|---|---|
-| `float32` | have | high | the only type |
-| `float64` | missing | high | also needed to check gradients with small nudges |
-| `int64` | missing | high | places and class numbers are `int[]` |
-| `bool` | missing | high | no comparisons, no masks |
+| `float32` | have | high | the default; keeps the fast loops |
+| `float64` | have | high | `DType.FLOAT64`; every operation and every gradient |
+| `int64` | partial | high | `DType.INT64`; exact up to 2^53, no wrap-around; the layers still take `int[]` |
+| `bool` | have | high | `DType.BOOL` |
 | `int32`, `int16`, `int8`, `uint8`, `float16`, `bfloat16`, complex | missing | low | |
-| `x.to(dtype)`, `x.float()`, `double()`, `long()`, `bool()` | missing | high | |
-| `x.dtype`, `is_floating_point` | missing | high | |
-| Type promotion (`int64 + float32`, tensor with a plain number, `/` of whole numbers) | missing | high | |
+| `x.to(dtype)`, `x.float()`, `double()`, `long()`, `bool()` | have | high | `x.to(DType.FLOAT64)`; `float`, `double` and `long` are Java keywords, so there is only `to` |
+| `x.dtype`, `is_floating_point` | have | high | `x.dtype()`, `x.dtype().isFloatingPoint()` |
+| Type promotion (`int64 + float32`, tensor with a plain number, `/` of whole numbers) | have | high | a Java `int`/`long` argument counts as PyTorch's whole number, a `double` as its float: `x.add(2)` keeps INT64, `x.add(2.0)` gives FLOAT32 |
 | `torch.set_default_dtype` | missing | low | |
 
 ### Shape
@@ -168,12 +168,12 @@ when the pull request that changes it merges.
 | `torch.enable_grad()`, `set_grad_enabled`, `is_grad_enabled` | missing | high | |
 | `detach()` | have | high | |
 | `retain_graph` | partial | medium | the graph is always kept; a second `backward()` is allowed |
-| `torch.autograd.grad` | missing | high | |
+| `torch.autograd.grad` | partial | high | `Autograd.grad(output, inputs...)`, with `grad_outputs` and `allow_unused`; no `create_graph`; one output |
 | `tensor.register_hook` | missing | high | |
 | `retain_grad()`, `is_leaf`, `grad_fn` | missing | high | |
-| `torch.autograd.gradcheck` | missing | high | the tests have a 32-bit nudge check of their own |
+| `torch.autograd.gradcheck` | have | high | `Autograd.gradcheck(f, inputs...)`: full Jacobian against central differences in FLOAT64, PyTorch's defaults |
 | `create_graph` (gradients of gradients) | missing | low | a pass-back function works on arrays, not on tensors |
-| `torch.autograd.Function` (your own operation) | have | medium | `Tensor.result(data, shape, parents, passBack)` |
+| `torch.autograd.Function` (your own operation) | have | medium | `Tensor.result(data, shape, parents, passBack)`; for any kind `Tensor.result(values, dtype, shape, parents, wideBack)` |
 | `torch.autograd.functional.jacobian`, `hessian`, `vjp`, `jvp` | missing | low | |
 | Forward mode, `torch.func` | missing | low | |
 | Anomaly detection | missing | low | |
