@@ -1933,6 +1933,158 @@ public class Tensor {
         return MathOps.maskedFill(this, mask, value);
     }
 
+    // ----- moving, repeating, picking and placing (ShapeOps); the results are copies, the kind stays
+
+    /** {@link #reshape(int...)}: here it always shares the numbers, so it is PyTorch's view and reshape at once. */
+    public Tensor view(int... newShape) {
+        return reshape(newShape);
+    }
+
+    /** Repeated to fill a bigger shape; -1 keeps an axis (PyTorch: {@code x.expand(sizes)}). */
+    public Tensor expand(int... sizes) {
+        return ShapeOps.expand(this, sizes);
+    }
+
+    public Tensor expandAs(Tensor other) {
+        return ShapeOps.expand(this, other.shape().sizesForReading().clone());
+    }
+
+    public Tensor broadcastTo(int... sizes) {
+        return ShapeOps.expand(this, sizes);
+    }
+
+    /** The whole tensor repeated {@code times[d]} times along axis d (PyTorch: {@code x.repeat}). */
+    public Tensor repeat(int... times) {
+        return ShapeOps.repeat(this, times);
+    }
+
+    public Tensor tile(int... times) {
+        return ShapeOps.tile(this, times);
+    }
+
+    public Tensor repeatInterleave(int times, int dim) {
+        return ShapeOps.repeatInterleave(this, times, dim);
+    }
+
+    /** Axes startDim to endDim (both included) made one. */
+    public Tensor flatten(int startDim, int endDim) {
+        return ShapeOps.flatten(this, startDim, endDim);
+    }
+
+    public Tensor unflatten(int dim, int... sizes) {
+        return ShapeOps.unflatten(this, dim, sizes);
+    }
+
+    public Tensor movedim(int source, int destination) {
+        return ShapeOps.movedim(this, source, destination);
+    }
+
+    public Tensor swapaxes(int first, int second) {
+        return transpose(first, second);
+    }
+
+    public Tensor flip(int... dims) {
+        return ShapeOps.flip(this, dims);
+    }
+
+    public Tensor roll(int shift, int dim) {
+        return ShapeOps.roll(this, new int[] {shift}, new int[] {dim});
+    }
+
+    /** The numbers shifted along several axes; with no axes, as one row (PyTorch: {@code torch.roll}). */
+    public Tensor roll(int[] shifts, int... dims) {
+        return ShapeOps.roll(this, shifts, dims);
+    }
+
+    /** Python's {@code x[start:end:step]} along one axis: negative places count from the end; out of range is cut. */
+    public Tensor slice(int dim, int start, int end, int step) {
+        return ShapeOps.slice(this, dim, start, end, step);
+    }
+
+    public Tensor narrow(int dim, int start, int length) {
+        return ShapeOps.narrow(this, dim, start, length);
+    }
+
+    /** One place along an axis, without that axis (PyTorch: {@code x[i]}, {@code x.select(dim, i)}). */
+    public Tensor select(int dim, int index) {
+        return ShapeOps.select(this, dim, index);
+    }
+
+    public List<Tensor> split(int size, int dim) {
+        return ShapeOps.split(this, size, dim);
+    }
+
+    public List<Tensor> split(int[] sizes, int dim) {
+        return ShapeOps.split(this, sizes, dim);
+    }
+
+    public List<Tensor> chunk(int chunks, int dim) {
+        return ShapeOps.chunk(this, chunks, dim);
+    }
+
+    public List<Tensor> unbind(int dim) {
+        return ShapeOps.unbind(this, dim);
+    }
+
+    /** {@link #indexSelect(int, int[])} with an INT64 tensor as the index. */
+    public Tensor indexSelect(int dim, Tensor index) {
+        return ShapeOps.indexSelect(this, dim, index);
+    }
+
+    /** For dim 0: out[i][j] = x[index[i][j]][j] (PyTorch: {@code torch.gather}); the index is INT64. */
+    public Tensor gather(int dim, Tensor index) {
+        return ShapeOps.gather(this, dim, index);
+    }
+
+    /** A copy with src placed where the index says; for dim 0: out[index[i][j]][j] = src[i][j]. */
+    public Tensor scatter(int dim, Tensor index, Tensor src) {
+        return ShapeOps.scatter(this, dim, index, src, false);
+    }
+
+    public Tensor scatter(int dim, Tensor index, double value) {
+        return ShapeOps.scatter(this, dim, index, value);
+    }
+
+    /** {@link #scatter(int, Tensor, Tensor)} adding instead of replacing (PyTorch: {@code x.scatter_add}). */
+    public Tensor scatterAdd(int dim, Tensor index, Tensor src) {
+        return ShapeOps.scatter(this, dim, index, src, true);
+    }
+
+    /** The numbers where the BOOL mask is true, as one axis (PyTorch: {@code x[mask]}). */
+    public Tensor maskedSelect(Tensor mask) {
+        return ShapeOps.maskedSelect(this, mask);
+    }
+
+    /** The places of the numbers that are not 0: an INT64 table of one row per number and one column per axis. */
+    public Tensor nonzero() {
+        return ShapeOps.nonzero(this);
+    }
+
+    public Tensor tril() {
+        return ShapeOps.triangle(this, 0, true);
+    }
+
+    public Tensor tril(int diagonal) {
+        return ShapeOps.triangle(this, diagonal, true);
+    }
+
+    public Tensor triu() {
+        return ShapeOps.triangle(this, 0, false);
+    }
+
+    public Tensor triu(int diagonal) {
+        return ShapeOps.triangle(this, diagonal, false);
+    }
+
+    public Tensor diagonal(int offset, int dim1, int dim2) {
+        return ShapeOps.diagonal(this, offset, dim1, dim2);
+    }
+
+    /** PyTorch's {@code torch.diag}: a square table from one axis, or the diagonal of a table. */
+    public Tensor diag(int diagonal) {
+        return ShapeOps.diag(this, diagonal);
+    }
+
     // ----- helpers
 
     /** The loops along an axis. One number (shape ()) counts as an axis of size 1 named 0 or -1, as in PyTorch. */

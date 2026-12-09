@@ -49,40 +49,40 @@ when the pull request that changes it merges.
 | PyTorch | Status | Priority | Notes |
 |---|---|---|---|
 | `reshape` | have | high | shares the numbers, like a view |
-| `view` | missing | high | `reshape` does the same here |
+| `view` | have | high | `x.view(...)`: the same as `reshape`, which always shares the numbers here |
 | `permute`, `transpose`, `t` | have | high | they copy; PyTorch makes a view |
 | `squeeze`, `unsqueeze` | have | high | |
-| `flatten` | partial | high | `flatten()`, `flatten(start)`; no end axis |
-| `unflatten` | missing | high | |
-| `expand`, `expand_as`, `broadcast_to` | missing | high | |
-| `repeat`, `repeat_interleave`, `tile` | missing | medium | |
+| `flatten` | have | high | `flatten()`, `flatten(start)`, `flatten(start, end)` |
+| `unflatten` | have | high | |
+| `expand`, `expand_as`, `broadcast_to` | have | high | copies, not views |
+| `repeat`, `repeat_interleave`, `tile` | have | medium | `repeatInterleave` with one count and an axis |
 | `cat`, `stack` | have | high | |
-| `split`, `chunk`, `unbind` | missing | high | |
-| `narrow` | partial | high | `slice(dim, start, end)` does it |
-| `gather` | missing | high | |
-| `scatter`, `scatter_add` | missing | high | |
-| `index_select` | have | high | the index is an `int[]` |
+| `split`, `chunk`, `unbind` | have | high | a `List<Tensor>` |
+| `narrow` | have | high | |
+| `gather` | have | high | INT64 index |
+| `scatter`, `scatter_add` | have | high | out of place; no `reduce=`; `scatter_reduce` missing |
+| `index_select` | have | high | the index is an `int[]` or an INT64 tensor |
 | `masked_fill` | have | high | `x.maskedFill(mask, value)`; the mask is BOOL and broadcasts |
-| `masked_select`, `nonzero` | missing | medium | |
+| `masked_select`, `nonzero` | have | medium | |
 | `where` | have | high | `Torch.where(condition, a, b)`, `a.where(condition, b or number)` |
-| `tril`, `triu` | missing | high | |
-| `roll`, `flip` | missing | high | |
-| `movedim`, `swapaxes` | missing | medium | |
-| `diag`, `diagonal` | missing | medium | |
+| `tril`, `triu` | have | high | |
+| `roll`, `flip` | have | high | |
+| `movedim`, `swapaxes` | have | medium | `movedim` with one axis |
+| `diag`, `diagonal` | have | medium | |
 | `take`, `take_along_dim` | missing | low | |
 | `unfold`, `as_strided` | missing | low | |
-| Views that share numbers with their source | partial | medium | reshape, flatten, squeeze, unsqueeze, detach share; the others copy |
+| Views that share numbers with their source | partial | medium | reshape, view, flatten, squeeze, unsqueeze, detach share; the others (expand, slice, select, ...) copy |
 
 ### Indexing and slicing
 
 | PyTorch | Status | Priority | Notes |
 |---|---|---|---|
-| `x[i]` (one entry, the axis goes) | missing | high | `indexSelect` keeps the axis |
-| `x[a:b]`, `x[:, a:b]` | partial | high | `slice(dim, start, end)`: one axis per call, no step, no negative places |
-| `x[a:b:step]` | missing | high | |
+| `x[i]` (one entry, the axis goes) | have | high | `x.select(dim, i)`; negative places count from the end |
+| `x[a:b]`, `x[:, a:b]` | have | high | `slice(dim, start, end, step)`, Python's rules; one axis per call |
+| `x[a:b:step]` | have | high | `slice(dim, start, end, step)`; no negative step, as in PyTorch |
 | `x[..., i]`, `x[None]` | missing | medium | |
-| `x[index_tensor]`, `x[rows, cols]` | partial | high | one axis with `indexSelect` |
-| `x[mask]` | missing | medium | |
+| `x[index_tensor]`, `x[rows, cols]` | partial | high | one axis with `indexSelect`, `gather` |
+| `x[mask]` | have | medium | `x.maskedSelect(mask)` |
 | `x[...] = value` (assignment) | missing | high | |
 
 ### Broadcasting
