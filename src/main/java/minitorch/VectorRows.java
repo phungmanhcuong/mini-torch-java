@@ -278,12 +278,13 @@ final class VectorRows {
 
     /**
      * sigmoid(x) = 1 / (1 + e^-x), from e^-|x| so that e^x is only taken of a number at or below 0: for x below 0 it
-     * is e^x / (1 + e^x), the same value without an overflow.
+     * is e^x / (1 + e^x), the same value without an overflow. Worked out as top * (1 / (1 + e)), as in
+     * {@link #siluSlope}, so that a gradient that needs both takes one division.
      */
     private static FloatVector sigmoid(FloatVector x) {
         FloatVector e = exp(x.abs().neg());
         FloatVector top = FloatVector.broadcast(SPECIES, 1f).blend(e, x.compare(VectorOperators.LT, 0f));
-        return top.div(e.add(1f));
+        return top.mul(FloatVector.broadcast(SPECIES, 1f).div(e.add(1f)));
     }
 
     /**

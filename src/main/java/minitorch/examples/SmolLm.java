@@ -198,7 +198,7 @@ public final class SmolLm {
 
         @Override
         public Tensor forward(Tensor x) {
-            return down.forward(gate.forward(x).silu().mul(up.forward(x)));
+            return down.forward(SwiGlu.apply(gate.forward(x), up.forward(x)));  // silu(gate) * up, one pass
         }
     }
 
