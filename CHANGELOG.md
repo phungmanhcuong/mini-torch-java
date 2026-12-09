@@ -39,6 +39,9 @@ All notable changes to this project are documented here. The format follows
   refusals (a leaf that wants a gradient, a result kind that does not fit) and a version counter (`x.version()`):
   `backward()` refuses a step whose numbers were changed in place. 50 new cases recorded from PyTorch 2.15
   (`inplace.json`).
+- Python's `x[...] = v` as PyTorch's functions (`Placing`): `sliceScatter`, `selectScatter`, `indexCopy`,
+  `indexAdd`, `indexFill`, and `indexCopy_`, `indexAdd_`, `indexFill_`. 17 new cases recorded from PyTorch 2.15
+  (`assign.json`).
 
 ### Changed
 - Adam and AdamW update the weights in 32-bit floats, with the JDK's vector API when it is there (as PyTorch does
