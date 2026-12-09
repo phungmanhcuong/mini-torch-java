@@ -5,6 +5,44 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Number types (`DType`): 64-bit floats, whole numbers (`INT64`) and true/false next to 32-bit floats, with
+  PyTorch's promotion rules, `x.to(dtype)`, and every existing operation and gradient on them. FLOAT32 tensors
+  keep their fast loops; the other kinds run plain 64-bit loops (`Wide`). `Autograd.grad` and `Autograd.gradcheck`
+  (central differences in 64 bits). 171 new cases recorded from PyTorch 2.15 (`tools/record_tensor_fixtures.py`).
+  What PyTorch has and what is here, row by row: [docs/pytorch-parity.md](docs/pytorch-parity.md).
+- Math number by number on every kind, with gradients: `log2`, `log10`, `log1p`, `expm1`, `exp2`, the trigonometric
+  and hyperbolic functions, `rsqrt`, `reciprocal`, `square`, `erf`, `erfc`, `floor`, `ceil`, `round`, `trunc`,
+  `frac`, `sign`, `nanToNum`, `clamp`, `pow(tensor)`, `maximum`, `minimum`, `atan2`, `hypot`, `fmod`,
+  `remainder`, `floorDivide`, `lerp`; comparisons and logic (`eq` ... `ge`, `logicalAnd` ..., `isnan`, `isclose`,
+  `allclose`, `equal`); `Torch.where` and `maskedFill`. 213 new cases recorded from PyTorch 2.15 (`math.json`).
+- Moving, repeating, picking and placing numbers on every kind (`ShapeOps`): `view`, `expand`, `expandAs`,
+  `broadcastTo`, `repeat`, `tile`, `repeatInterleave`, `flatten(start, end)`, `unflatten`, `movedim`, `swapaxes`,
+  `flip`, `roll`, `slice(dim, start, end, step)` with Python's rules, `narrow`, `select` (`x[i]`), `split`, `chunk`,
+  `unbind`, `indexSelect` with an INT64 tensor, `gather`, `scatter`, `scatterAdd`, `maskedSelect`, `nonzero`,
+  `tril`, `triu`, `diagonal`, `diag`. 109 new cases recorded from PyTorch 2.15 (`shape.json`).
+- Reductions (`Reductions`): `sum` and `mean` over several axes, `var` and `std` with `correction`, `prod`,
+  `logsumexp`, `norm` (any p, infinity, 0), `all`, `any`, `countNonzero`, `amax`, `amin`, `min`, `maxWithIndices`,
+  `minWithIndices` (a `ValuesIndices`), `argmax(dim, keepDim)`, `argmin`, `cumsum`, `cumprod`, `sort`, `argsort`,
+  `topk`. 109 new cases recorded from PyTorch 2.15 (`reductions.json`).
+- Making tensors (`Creation`): `zeros`, `ones`, `full` of any kind; `arange(start, end, step)`, `linspace`,
+  `logspace`, `eye`; `zerosLike`, `onesLike`, `fullLike`, `randLike`, `randnLike`; `x.clone()`; random numbers of
+  FLOAT64, `randint`, `normal`, `bernoulli`, `multinomial`, and `Generator` objects of one's own
+  (`new Generator().manualSeed(42)`). 26 new cases recorded from PyTorch 2.15 (`creation.json`).
+- Matrix products (`Products`): `mm`, `bmm`, `mv`, `dot`, `outer`, `trace`, and `Torch.einsum` (any number of
+  inputs, diagonals, implicit output, `...`); each pair of inputs runs through the fast `matmul`. 55 new cases
+  recorded from PyTorch 2.15 (`products.json`).
+- Autograd: `x.registerHook(g -> ...)` (a `RemovableHandle`), `x.retainGrad()`, `x.isLeaf()`,
+  `Torch.enableGrad()`, `Torch.setGradEnabled(on)` (a `GradMode`), `Torch.isGradEnabled()`, as in PyTorch.
+- In-place operations (`InPlace`): `add_`, `sub_`, `mul_`, `div_`, `pow_`, `neg_`, `abs_`, `exp_`, `log_`,
+  `sqrt_`, `relu_`, `sigmoid_`, `tanh_`, `clamp_`, `maskedFill_`, `fill_`, `zero_`, `copy_`, with PyTorch's
+  refusals (a leaf that wants a gradient, a result kind that does not fit) and a version counter (`x.version()`):
+  `backward()` refuses a step whose numbers were changed in place. 50 new cases recorded from PyTorch 2.15
+  (`inplace.json`).
+- Python's `x[...] = v` as PyTorch's functions (`Placing`): `sliceScatter`, `selectScatter`, `indexCopy`,
+  `indexAdd`, `indexFill`, and `indexCopy_`, `indexAdd_`, `indexFill_`. 17 new cases recorded from PyTorch 2.15
+  (`assign.json`).
+
 ### Changed
 - Adam and AdamW update the weights in 32-bit floats, with the JDK's vector API when it is there (as PyTorch does
   for float32 weights). One step over 8 million weights: 96.7 ms before, 14.6 ms after on one ARM core. A SmolLM2
