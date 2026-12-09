@@ -17,6 +17,7 @@ public class LayerNorm extends Module {
     private final Parameter bias;
     private final float eps;
     private final Shape normalized;
+    private final Tensor ones;  // the fixed weight of a layer without one
 
     public LayerNorm(int normalizedShape) {
         this(normalizedShape, 1e-5);
@@ -32,27 +33,40 @@ public class LayerNorm extends Module {
     }
 
     public LayerNorm(int[] normalizedShape, double eps) {
+        this(normalizedShape, eps, true, true);
+    }
+
+    /**
+     * In PyTorch's order. {@code elementwiseAffine} false: no weight and no bias, only the normalizing;
+     * {@code bias} false: a weight but no bias.
+     */
+    public LayerNorm(int[] normalizedShape, double eps, boolean elementwiseAffine, boolean bias) {
         if (normalizedShape.length == 0) {
             throw new IllegalArgumentException("LayerNorm needs the size of at least one axis");
         }
         normalized = Shape.of(normalizedShape);
-        weight = registerParameter("weight", new Parameter(Torch.ones(normalizedShape)));
-        bias = registerParameter("bias", new Parameter(Torch.zeros(normalizedShape)));
+        weight = elementwiseAffine ? registerParameter("weight", new Parameter(Torch.ones(normalizedShape))) : null;
+        this.bias = elementwiseAffine && bias
+            ? registerParameter("bias", new Parameter(Torch.zeros(normalizedShape))) : null;
+        ones = elementwiseAffine ? null : Torch.ones(normalizedShape);
         this.eps = (float) eps;
     }
 
+    /** The weight, or null when the layer was made without (elementwiseAffine false). */
     public Parameter weight() {
         return weight;
     }
 
+    /** The bias, or null when the layer has none. */
     public Parameter bias() {
         return bias;
     }
 
     @Override
     public Tensor forward(Tensor x) {
+        Tensor w = weight == null ? ones : weight;
         if (normalized.rank() == 1) {
-            return Functional.layerNorm(x, weight, bias, eps);
+            return Functional.layerNorm(x, w, bias, eps);
         }
         int front = x.dim() - normalized.rank();
         if (front < 0 || !Shape.of(Arrays.copyOfRange(x.shape().sizes(), front, x.dim()))
@@ -63,7 +77,8 @@ public class LayerNorm extends Module {
         int[] joined = Arrays.copyOf(x.shape().sizes(), front + 1);
         joined[front] = normalized.count();
         int count = normalized.count();
-        return Functional.layerNorm(x.reshape(joined), weight.reshape(count), bias.reshape(count), eps)
+        Tensor b = bias == null ? null : bias.reshape(count);
+        return Functional.layerNorm(x.reshape(joined), w.reshape(count), b, eps)
             .reshape(x.shape());
     }
 }

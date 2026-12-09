@@ -290,6 +290,28 @@ public final class Functional {
         return Shaping.groupNorm(x, numGroups, weight, bias, eps);
     }
 
+    /**
+     * Attention (PyTorch: {@code F.scaled_dot_product_attention}): softmax(q k^T * scale + mask) v over the last two
+     * axes, with q (..., L, E), k (..., S, E), v (..., S, Ev) and the axes in front broadcast. {@code attnMask} is
+     * added to the scores (it may be null; -infinity shuts a place out; PyTorch's yes/no masks have True for "may
+     * attend", the opposite of a value to add, so turn one into 0 and -infinity first). {@code isCausal}: no query
+     * sees a key after its own place, counted from the top left (then attnMask must be null). Dropout with chance
+     * {@code dropoutP} on the weights, always, as in PyTorch: pass 0 outside training. A NaN {@code scale} means
+     * PyTorch's default, 1 / sqrt(E).
+     */
+    public static Tensor scaledDotProductAttention(Tensor q, Tensor k, Tensor v, Tensor attnMask, double dropoutP,
+                                                   boolean isCausal, double scale) {
+        if (!(dropoutP >= 0 && dropoutP <= 1)) {
+            throw new IllegalArgumentException("the dropout chance must be between 0 and 1, got " + dropoutP);
+        }
+        return Attention.attend(q, k, v, attnMask, dropoutP, isCausal, scale, null);
+    }
+
+    /** Attention with no mask, no dropout and the usual scale; causal when asked. */
+    public static Tensor scaledDotProductAttention(Tensor q, Tensor k, Tensor v, boolean isCausal) {
+        return Attention.attend(q, k, v, null, 0.0, isCausal, Double.NaN, null);
+    }
+
     /** The mean of the squared differences. */
     public static Tensor mseLoss(Tensor input, Tensor target) {
         return Losses.mse(input, target, Reduction.MEAN);
