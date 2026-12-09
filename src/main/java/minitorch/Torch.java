@@ -109,9 +109,13 @@ public final class Torch {
         return order;
     }
 
-    /** Restart the random numbers: the same seed gives the same numbers again. */
+    /**
+     * Restart the random numbers: the same seed gives the same numbers again. It also restarts {@link Generator#global()},
+     * which the data loader, the samplers and {@code randomSplit} use, so their orders are PyTorch's for this seed.
+     */
     public static synchronized void manualSeed(long seed) {
         generator = new Random(seed);
+        Generator.global().manualSeed(seed);
     }
 
     /** Tensors joined along their first axis. */

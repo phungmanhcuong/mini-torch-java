@@ -4,11 +4,13 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import minitorch.Generator;
 import minitorch.Shape;
 import minitorch.Tensor;
 import minitorch.Torch;
@@ -94,6 +96,107 @@ class DataTest {
             }
         };
         assertThrows(IllegalStateException.class, () -> new DataLoader(ragged, 2, false).iterator().next());
+    }
+
+    @Test
+    void subsetsAndJoinedDatasetsPointAtTheRightExamples() {
+        Subset some = new Subset(ten(), new int[] {7, 2});
+        assertEquals(2, some.size());
+        assertEquals(7f, some.get(0)[1].item());
+        assertArrayEquals(new int[] {7, 2}, some.indices());
+        assertEquals(10, some.dataset().size());
+        assertThrows(IndexOutOfBoundsException.class, () -> new Subset(ten(), new int[] {10}));
+        assertThrows(IndexOutOfBoundsException.class, () -> new Subset(ten(), new int[] {-1}));
+        ConcatDataset joined = new ConcatDataset(List.of(ten(), some, ten()));
+        assertEquals(22, joined.size());
+        assertArrayEquals(new int[] {10, 12, 22}, joined.cumulativeSizes());
+        assertEquals(9f, joined.get(9)[1].item());
+        assertEquals(7f, joined.get(10)[1].item());
+        assertEquals(2f, joined.get(11)[1].item());
+        assertEquals(0f, joined.get(12)[1].item());
+        assertThrows(IndexOutOfBoundsException.class, () -> joined.get(22));
+        assertThrows(IndexOutOfBoundsException.class, () -> joined.get(-1));
+        assertThrows(IllegalArgumentException.class, () -> new ConcatDataset(List.of()));
+    }
+
+    @Test
+    void randomSplitRefusesSizesThatDoNotFit() {
+        Generator g = new Generator(0);
+        assertThrows(IllegalArgumentException.class, () -> Datasets.randomSplit(ten(), new int[] {3, 6}, g));
+        assertThrows(IllegalArgumentException.class, () -> Datasets.randomSplit(ten(), new int[] {11, -1}, g));
+        assertThrows(IllegalArgumentException.class, () -> Datasets.randomSplit(ten(), new double[] {0.5, 0.4}, g));
+        assertThrows(IllegalArgumentException.class, () -> Datasets.randomSplit(ten(), new double[] {1.5, -0.5}, g));
+        List<Subset> parts = Datasets.randomSplit(ten(), new double[] {0.7, 0.3}, null);
+        assertEquals(7, parts.get(0).size());
+        assertEquals(3, parts.get(1).size());
+    }
+
+    @Test
+    void theBuilderTakesPyTorchsSettingsAndRefusesTheSameMixes() {
+        DataLoader dropped = DataLoader.builder(ten()).batchSize(4).dropLast(true).build();
+        assertEquals(2, dropped.size());
+        int batches = 0;
+        for (Tensor[] batch : dropped) {
+            assertEquals(4, batch[1].numel());
+            batches++;
+        }
+        assertEquals(2, batches);
+        assertEquals(10, DataLoader.builder(ten()).build().size(), "batches of 1 by default, as in PyTorch");
+        DataLoader byHand = DataLoader.builder(ten())
+            .batchSampler(new BatchSampler(new SequentialSampler(ten()), 6, false))
+            .collate(examples -> new Tensor[] {Torch.scalar(examples.size())}).build();
+        List<Float> sizes = new ArrayList<>();
+        for (Tensor[] batch : byHand) {
+            sizes.add(batch[0].item());
+        }
+        assertEquals(List.of(6f, 4f), sizes);
+        Sampler order = new SequentialSampler(ten());
+        assertThrows(IllegalArgumentException.class,
+                     () -> DataLoader.builder(ten()).shuffle(true).sampler(order).build());
+        BatchSampler two = new BatchSampler(order, 2, false);
+        assertThrows(IllegalArgumentException.class, () -> DataLoader.builder(ten()).batchSampler(two).batchSize(2)
+            .build());
+        assertThrows(IllegalArgumentException.class, () -> DataLoader.builder(ten()).batchSampler(two).shuffle(true)
+            .build());
+        assertThrows(IllegalArgumentException.class, () -> DataLoader.builder(ten()).batchSampler(two).sampler(order)
+            .build());
+        assertThrows(IllegalArgumentException.class, () -> DataLoader.builder(ten()).batchSampler(two).dropLast(true)
+            .build());
+        assertThrows(IllegalArgumentException.class, () -> new BatchSampler(order, 0, false));
+    }
+
+    @Test
+    void samplersRefuseNoSamplesAndCountTheirPass() {
+        List<Integer> seen = new ArrayList<>();
+        new SequentialSampler(ten()).forEach(seen::add);
+        assertEquals(List.of(0, 1, 2, 3, 4, 5, 6, 7, 8, 9), seen);
+        assertEquals(10, new RandomSampler(ten()).size());
+        assertEquals(3, new SubsetRandomSampler(new int[] {4, 5, 6}).size());
+        assertEquals(List.of(4, 5, 6), sorted(new SubsetRandomSampler(new int[] {4, 5, 6}).indices()));
+        assertEquals(5, new WeightedRandomSampler(new double[] {1, 2}, 5).size());
+        assertThrows(IllegalArgumentException.class, () -> new RandomSampler(ten(), true, 0, null));
+        assertThrows(IllegalArgumentException.class, () -> new WeightedRandomSampler(new double[] {1}, 0));
+        WeightedRandomSampler tooMany = new WeightedRandomSampler(new double[] {1, 0, 2}, 3, false, null);
+        assertThrows(IllegalArgumentException.class, tooMany::indices, "only two weights above 0");
+        assertThrows(IllegalArgumentException.class,
+                     () -> new WeightedRandomSampler(new double[] {1, -1}, 1).indices());
+        assertThrows(IllegalArgumentException.class,
+                     () -> new WeightedRandomSampler(new double[] {0, 0}, 1).indices());
+        assertThrows(IllegalArgumentException.class, () -> new Generator(1).randint(0, 3));
+        Generator g = new Generator(3);
+        double u = g.nextDouble();
+        assertTrue(u >= 0 && u < 1);
+        assertEquals(3, g.initialSeed());
+        assertEquals(0L, Generator.global().manualSeed(0).initialSeed());
+    }
+
+    private static List<Integer> sorted(int[] values) {
+        List<Integer> all = new ArrayList<>();
+        for (int value : values) {
+            all.add(value);
+        }
+        Collections.sort(all);
+        return all;
     }
 
     private static List<Float> answers(DataLoader loader) {
