@@ -111,6 +111,11 @@ def init_cases():
     add("conv2d_groups.weight", nn.Conv2d(40, 300, 3, groups=4).weight)
     add("conv_transpose2d.weight", nn.ConvTranspose2d(40, 60, 5).weight)
     add("conv_transpose2d.bias", nn.ConvTranspose2d(2, 60000, 3).bias)
+    attention = nn.MultiheadAttention(200, 4)
+    add("mha.in_proj_weight", attention.in_proj_weight)
+    add("mha.out_proj.weight", attention.out_proj.weight)
+    add("lstm.weight_ih_l0", nn.LSTM(100, 150).weight_ih_l0)
+    add("gru.weight_hh_l0", nn.GRU(10, 150).weight_hh_l0)
     return c
 
 
@@ -360,7 +365,66 @@ def conv_cases():
     return c
 
 
-FILES = {"init": init_cases, "activations": activation_cases, "losses": loss_cases, "layers": layer_cases, "conv": conv_cases}
+def sequence_cases():
+    torch.manual_seed(5)
+    F = nn.functional
+    c = []
+    flat = lambda *ts: torch.cat([t.reshape(-1) for t in ts])
+    fn = lambda name, f, inputs, fixed=(): c.append(case(name, None, inputs, call=lambda _, *a: f(*a), fixed=fixed))
+    layer = lambda name, made, inputs, call=None, fixed=(): c.append(case(name, shaken(made), inputs, call=call,
+                                                                          fixed=fixed))
+    r = torch.randn
+    fn("sdpa", F.scaled_dot_product_attention, [r(2, 3, 4, 5), r(2, 3, 6, 5), r(2, 3, 6, 7)])
+    fn("sdpa_causal", lambda q, k, v: F.scaled_dot_product_attention(q, k, v, is_causal=True),
+       [r(2, 5, 4), r(2, 5, 4), r(2, 5, 3)])
+    fn("sdpa_causal_fewer_queries", lambda q, k, v: F.scaled_dot_product_attention(q, k, v, is_causal=True),
+       [r(2, 4, 4), r(2, 6, 4), r(2, 6, 4)])
+    fn("sdpa_causal_more_queries", lambda q, k, v: F.scaled_dot_product_attention(q, k, v, is_causal=True),
+       [r(1, 6, 4), r(1, 4, 4), r(1, 4, 4)])
+    fn("sdpa_mask_scale", lambda q, k, v, m: F.scaled_dot_product_attention(q, k, v, attn_mask=m, scale=0.3),
+       [r(2, 2, 4, 5), r(2, 2, 6, 5), r(2, 2, 6, 5)], fixed=[r(4, 6)])
+    fn("sdpa_broadcast", F.scaled_dot_product_attention, [r(2, 3, 4, 5), r(1, 6, 5), r(1, 6, 5)])
+    # MultiheadAttention: output and weights joined, so both are compared and both carry gradients
+    mha = lambda *a, **k: nn.MultiheadAttention(*a, **k)
+    layer("mha_self", mha(8, 2), [r(5, 2, 8)], call=lambda m, x: flat(*m(x, x, x)))
+    layer("mha_cross_masks_heads", mha(8, 4, batch_first=True), [r(2, 4, 8), r(2, 6, 8), r(2, 6, 8)],
+          call=lambda m, q, k, v, pad, am: flat(*m(q, k, v, key_padding_mask=pad.bool(), attn_mask=am,
+                                                    average_attn_weights=False)),
+          fixed=[torch.tensor([[0.0, 0, 0, 0, 1, 1], [0, 1, 0, 0, 0, 0]]), r(4, 6)])
+    causal5 = nn.Transformer.generate_square_subsequent_mask(5)
+    layer("mha_single_causal", mha(6, 3), [r(5, 6)],
+          call=lambda m, x: flat(*m(x, x, x, attn_mask=causal5, is_causal=True)))
+    layer("mha_no_bias", mha(6, 2, bias=False, batch_first=True), [r(2, 3, 6)],
+          call=lambda m, x: m(x, x, x, need_weights=False)[0])
+    # TransformerEncoderLayer in training mode with dropout 0: no fast path, every gradient
+    tel = lambda **k: nn.TransformerEncoderLayer(8, 2, dim_feedforward=16, dropout=0.0, **k)
+    layer("encoder_layer", tel(), [r(5, 2, 8)])
+    layer("encoder_layer_gelu_norm_first_padding", tel(activation="gelu", norm_first=True, batch_first=True),
+          [r(2, 5, 8)], call=lambda m, x, pad: m(x, src_key_padding_mask=pad.bool()),
+          fixed=[torch.tensor([[0.0, 0, 0, 1, 1], [0, 0, 0, 0, 0]])])
+    layer("encoder_layer_causal_no_bias", tel(bias=False), [r(5, 2, 8)],
+          call=lambda m, x: m(x, src_mask=causal5, is_causal=True))
+    # recurrent layers: the output and the last states joined
+
+    def rnn(m, x, *start):
+        output, last = m(x, *start)
+        return flat(output, *(last if isinstance(last, tuple) else (last,)))
+
+    layer("rnn_tanh_h0", nn.RNN(3, 4), [r(5, 2, 3), r(1, 2, 4)], call=lambda m, x, h: rnn(m, x, h))
+    layer("rnn_relu_two_layers_both_ways", nn.RNN(3, 4, num_layers=2, nonlinearity="relu", batch_first=True,
+                                                  bidirectional=True), [r(2, 5, 3)], call=rnn)
+    layer("lstm_h0_c0", nn.LSTM(3, 4), [r(5, 2, 3), r(1, 2, 4), r(1, 2, 4)],
+          call=lambda m, x, h, cc: rnn(m, x, (h, cc)))
+    layer("lstm_two_layers_both_ways", nn.LSTM(3, 4, num_layers=2, batch_first=True, bidirectional=True),
+          [r(2, 5, 3)], call=rnn)
+    layer("lstm_single", nn.LSTM(3, 5), [r(6, 3)], call=rnn)
+    layer("gru_h0", nn.GRU(3, 4), [r(5, 2, 3), r(1, 2, 4)], call=lambda m, x, h: rnn(m, x, h))
+    layer("gru_two_layers_both_ways_no_bias", nn.GRU(3, 4, num_layers=2, bias=False, bidirectional=True),
+          [r(4, 2, 3)], call=rnn)
+    return c
+
+
+FILES = {"init": init_cases, "activations": activation_cases, "losses": loss_cases, "layers": layer_cases, "conv": conv_cases, "sequence": sequence_cases}
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)

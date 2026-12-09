@@ -33,7 +33,8 @@ class InitTest {
     private static final Map<String, Supplier<Tensor>> CASES = new LinkedHashMap<>();
     /** The cases whose numbers are spread evenly between two ends, or cut off there: the ends are compared too. */
     private static final List<String> WITH_ENDS = List.of("uniform", "trunc", "linear", "conv1d", "conv2d",
-                                                          "conv_transpose", "bilinear");
+                                                          "conv_transpose", "bilinear", "out_proj", "lstm",
+                                                          "gru");
 
     private static Tensor table() {
         return Tensor.zeros(300, 200);
@@ -68,6 +69,10 @@ class InitTest {
         CASES.put("conv2d_groups.weight", () -> new Conv2d(40, 300, 3, 1, 0, 1, 4, true).weight());
         CASES.put("conv_transpose2d.weight", () -> new ConvTranspose2d(40, 60, 5).weight());
         CASES.put("conv_transpose2d.bias", () -> new ConvTranspose2d(2, 60000, 3).bias());
+        CASES.put("mha.in_proj_weight", () -> new MultiheadAttention(200, 4).inProjWeight());
+        CASES.put("mha.out_proj.weight", () -> new MultiheadAttention(200, 4).outProj().weight());
+        CASES.put("lstm.weight_ih_l0", () -> new LSTM(100, 150).namedParameters().get(0).getValue());
+        CASES.put("gru.weight_hh_l0", () -> new GRU(10, 150).namedParameters().get(1).getValue());
     }
 
     @Test

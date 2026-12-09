@@ -54,15 +54,15 @@ differences (the calculation runs in 32-bit floats, the only number type here; t
 | `AdaptiveAvgPool1d`, `AdaptiveAvgPool2d` | the same names, and `Functional.adaptiveAvgPool1d`, `adaptiveAvgPool2d` | no | yes | |
 | `BatchNorm1d` | `BatchNorm1d` | no | yes | (batch, features) and (batch, channels, length); running numbers as in PyTorch |
 | `BatchNorm2d` | `BatchNorm2d` | yes | yes | running numbers as in PyTorch |
-| `LayerNorm` | `LayerNorm` | part | yes | over one or several last axes; no `elementwise_affine=False` |
+| `LayerNorm` | `LayerNorm` | part | yes | over one or several last axes; `elementwise_affine` and `bias` |
 | `GroupNorm` | `GroupNorm`, `Functional.groupNorm` | no | yes | with or without `affine` |
 | `RMSNorm` | `RMSNorm` | yes | yes | |
 | `Dropout` | `Dropout` | yes | yes | |
 | `Flatten` | `Flatten` | part | yes | with `start_dim` and `end_dim` |
 | `Identity` | `Identity` | no | yes | |
-| `RNN`, `LSTM`, `GRU` | | no | no | |
-| `MultiheadAttention` | | no | no | |
-| `TransformerEncoderLayer` | | no | no | |
+| `RNN`, `LSTM`, `GRU` | the same names, results in `RnnOutput` | no | yes | layers, both directions, `batch_first`, dropout between layers, no bias, starting states, one unbatched sequence; no `proj_size`, no packed sequences, no `RNNCell`, `LSTMCell`, `GRUCell` |
+| `MultiheadAttention` | `MultiheadAttention` | no | yes | PyTorch's weight names; `key_padding_mask`, `attn_mask` (to add; (L, S) or (batch * heads, L, S)), causal, weights per head or averaged, `batch_first`, dropout; no `kdim`/`vdim`, `add_bias_kv`, `add_zero_attn` |
+| `TransformerEncoderLayer` | `TransformerEncoderLayer` | no | yes | relu or gelu, `norm_first`, `batch_first`, `bias`, masks, causal; no `TransformerEncoder` stack, no decoder |
 
 ### Activations
 
@@ -80,7 +80,7 @@ differences (the calculation runs in 32-bit floats, the only number type here; t
 |---|---|---|---|---|
 | `F.linear`, `F.embedding`, `F.layer_norm`, `F.rms_norm`, `F.dropout`, `F.conv2d`, `F.max_pool2d` | `Functional.*` | yes | yes | with the limits of the layers above |
 | `F.conv1d`, `F.conv_transpose1d`, `F.conv_transpose2d`, `F.max_pool1d`, `F.avg_pool1d`, `F.avg_pool2d`, `F.adaptive_avg_pool1d`, `F.adaptive_avg_pool2d` | `Functional.*` | no | yes | |
-| `F.scaled_dot_product_attention` | | no | no | |
+| `F.scaled_dot_product_attention` | `Functional.scaledDotProductAttention` | no | yes | mask to add, causal, dropout, `scale`; yes/no masks must be turned into 0 and -infinity first; no `enable_gqa` |
 | `F.pad` | `Functional.pad` | no | yes | constant (also negative, to cut), reflect, replicate, circular |
 | `F.one_hot` | `Functional.oneHot` | no | yes | gives 32-bit floats, not whole numbers |
 | `F.normalize` | `Functional.normalize` | no | yes | any `p`, `dim`, `eps` |
