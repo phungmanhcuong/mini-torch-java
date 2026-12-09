@@ -14,7 +14,7 @@ where it behaves differently on purpose.
 - Every `backward()` adds to the gradients that are there, as in PyTorch, which is why a training loop calls
   `optimizer.zeroGrad()` each step. Unlike PyTorch, a second `backward()` through the same calculation is allowed;
   PyTorch refuses it unless you ask it to keep the graph.
-- `Conv2d`: no dilation or groups. `MaxPool2d`: square kernels, no ceil mode.
+- Convolutions and pooling need a batch axis: (batch, channels, ...); PyTorch also takes one unbatched input.
 - Losses for class numbers (`CrossEntropyLoss`, `NLLLoss`) take scores of shape (rows, classes) only. `SGD` has no dampening and no Nesterov momentum; `Adam`
   has no amsgrad.
 - A layer needs at least one channel: `Conv2d` and `BatchNorm2d` refuse 0.
