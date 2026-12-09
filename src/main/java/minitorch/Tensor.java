@@ -612,9 +612,13 @@ public class Tensor {
 
     /**
      * x times sigmoid(x) (PyTorch: {@code F.silu}): like relu for big numbers, but smooth, and a little below 0 for
-     * small negative ones. With s = sigmoid(x), the slope is s + x * s * (1 - s).
+     * small negative ones. With s = sigmoid(x), the slope is s + x * s * (1 - s). With Java's vector module both
+     * run in 32-bit floats, several numbers per instruction ({@link VectorRows}); without it, one number at a time.
      */
     public Tensor silu() {
+        if (Matrix.VECTORS) {
+            return unary(VectorRows::silu, (g, x, y, back, start, end) -> VectorRows.siluBack(g, x, back, start, end));
+        }
         return unary((x, y, start, end) -> {
             for (int i = start; i < end; i++) {
                 y[i] = (float) (x[i] / (1.0 + Math.exp(-x[i])));
