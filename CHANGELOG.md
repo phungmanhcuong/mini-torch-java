@@ -32,6 +32,8 @@ All notable changes to this project are documented here. The format follows
 - Matrix products (`Products`): `mm`, `bmm`, `mv`, `dot`, `outer`, `trace`, and `Torch.einsum` (any number of
   inputs, diagonals, implicit output, `...`); each pair of inputs runs through the fast `matmul`. 55 new cases
   recorded from PyTorch 2.15 (`products.json`).
+- Autograd: `x.registerHook(g -> ...)` (a `RemovableHandle`), `x.retainGrad()`, `x.isLeaf()`,
+  `Torch.enableGrad()`, `Torch.setGradEnabled(on)` (a `GradMode`), `Torch.isGradEnabled()`, as in PyTorch.
 
 ### Changed
 - Adam and AdamW update the weights in 32-bit floats, with the JDK's vector API when it is there (as PyTorch does

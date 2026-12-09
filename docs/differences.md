@@ -11,7 +11,7 @@ where it behaves differently on purpose.
 - No operation on tensors changes a tensor's numbers in place (`x.add_(1)` has no twin here). Numbers that exist are changed
   only by training's own machinery: optimizers, gradient clipping, `backward()` and `zeroGrad()` (gradients), the
   weight-filling helpers of `Init`, `loadStateDict`, and BatchNorm's running numbers.
-- Gradients of gradients and hooks: no.
+- Gradients of gradients: no (`create_graph`). Tensor hooks: yes, `x.registerHook(g -> ...)`.
 - Every `backward()` adds to the gradients that are there, as in PyTorch, which is why a training loop calls
   `optimizer.zeroGrad()` each step. Unlike PyTorch, a second `backward()` through the same calculation is allowed;
   PyTorch refuses it unless you ask it to keep the graph.

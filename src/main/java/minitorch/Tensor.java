@@ -9,6 +9,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 /**
  * An array of 32-bit numbers that remembers how it was made, so that a loss can send gradients back to it
@@ -94,7 +95,7 @@ public class Tensor {
     private static final Tensor[] NO_PARENTS = new Tensor[0];
     private static final boolean[] NO_FLAGS = new boolean[0];
     /** Per thread, as in PyTorch: switching gradients off in one thread does not switch them off in another. */
-    private static final ThreadLocal<Boolean> GRADIENTS_ON = ThreadLocal.withInitial(() -> Boolean.TRUE);
+    static final ThreadLocal<Boolean> GRADIENTS_ON = ThreadLocal.withInitial(() -> Boolean.TRUE);
 
     /** The numbers of a FLOAT32 tensor, row after row; null for the other kinds. Weights are changed in place. */
     private final float[] data;
@@ -111,6 +112,9 @@ public class Tensor {
     private boolean[] wanted = NO_FLAGS;
     private PassBack passBack;
     private WideBack wideBack;
+    /** registerHook's functions, or null; retainGrad's wish to keep the gradient of a tensor that is not a leaf. */
+    private List<UnaryOperator<Tensor>> hooks;
+    private boolean retainsGrad;
 
     /** The numbers, row after row, in this shape. The array is used as it is, not copied. */
     public Tensor(float[] data, int... shape) {
@@ -376,6 +380,44 @@ public class Tensor {
         return this;
     }
 
+    /**
+     * Whether this tensor is a leaf of the graph: made by hand or by an operation that kept no history (PyTorch:
+     * {@code x.is_leaf}). Only leaves get a .grad from backward(), unless {@link #retainGrad} asks for it.
+     */
+    public boolean isLeaf() {
+        return !hasHistory();
+    }
+
+    /** Keeps the gradient of this tensor, made by an operation, in its .grad as well (PyTorch: retain_grad()). */
+    public Tensor retainGrad() {
+        if (!requiresGrad) {
+            throw new IllegalStateException("retainGrad() needs a tensor that wants a gradient");
+        }
+        retainsGrad = hasHistory();  // a leaf keeps its gradient anyway
+        return this;
+    }
+
+    /** Whether backward() keeps this tensor's gradient in its .grad (PyTorch: {@code x.retains_grad}). */
+    public boolean retainsGrad() {
+        return retainsGrad;
+    }
+
+    /**
+     * A function that sees this tensor's gradient during backward() and may give another one of the same shape to
+     * use instead, or null to keep it (PyTorch: {@code x.register_hook(fn)}).
+     */
+    public RemovableHandle registerHook(UnaryOperator<Tensor> hook) {
+        if (!requiresGrad) {
+            throw new IllegalStateException("a hook needs a tensor that wants a gradient, as in PyTorch");
+        }
+        if (hooks == null) {
+            hooks = new ArrayList<>();
+        }
+        hooks.add(hook);
+        List<UnaryOperator<Tensor>> mine = hooks;
+        return () -> mine.remove(hook);
+    }
+
     /** Whether an operation made this tensor from inputs that want a gradient (PyTorch: {@code x.grad_fn} is set). */
     private boolean hasHistory() {
         return passBack != null || wideBack != null;
@@ -479,6 +521,9 @@ public class Tensor {
             if (nodeGrad == null) {
                 continue;
             }
+            if (node.hooks != null) {
+                nodeGrad = Hooks.apply(node.hooks, nodeGrad, node.shape, node.dtype);
+            }
             if (asked != null && asked.containsKey(node)) {
                 asked.put(node, nodeGrad);
             }
@@ -491,6 +536,9 @@ public class Tensor {
                                                   : kept.add(nodeGrad) ? nodeGrad : Wide.copy(nodeGrad);
                 }
                 continue;
+            }
+            if (node.retainsGrad && asked == null) {
+                node.grad = node.grad != null ? plus(node.grad, nodeGrad) : Wide.copy(nodeGrad);
             }
             Object[] parentGrads = node.passBack(nodeGrad);
             for (int p = 0; p < node.parents.length; p++) {
