@@ -16,19 +16,19 @@ when the pull request that changes it merges.
 | PyTorch | Status | Priority | Notes |
 |---|---|---|---|
 | `torch.tensor(data)` | have | high | `Torch.tensor(float...)`, `float[][]`, `(float[], shape)`, `Torch.scalar`; `Torch.tensor(double[] / long[] / int[] / boolean[], shape...)` and `Torch.scalar(value, dtype)` for the other kinds |
-| `torch.zeros`, `ones` | have | high | |
-| `torch.full` | have | high | `Torch.full(int[] shape, value)` |
-| `torch.arange(end)` | partial | high | only `arange(end)`; no start, step, dtype |
-| `torch.linspace`, `logspace` | missing | high | |
-| `torch.eye` | missing | high | |
-| `torch.zeros_like`, `ones_like`, `full_like`, `rand_like`, `randn_like` | missing | high | |
+| `torch.zeros`, `ones` | have | high | any kind: `Torch.zeros(new int[] {2, 3}, DType.INT64)` |
+| `torch.full` | have | high | `Torch.full(int[] shape, value)`, and with a `DType` |
+| `torch.arange(end)` | have | high | `arange(end)`, `arange(start, end, step)` (FLOAT32), and with a `DType` |
+| `torch.linspace`, `logspace` | have | high | |
+| `torch.eye` | have | high | |
+| `torch.zeros_like`, `ones_like`, `full_like`, `rand_like`, `randn_like` | have | high | `Torch.zerosLike(x)`, ...; the kind of x stays |
 | `torch.empty` | missing | low | Java arrays start at 0, so it would be `zeros` |
-| `torch.rand`, `randn` | partial | high | Java's generator: same seed, same numbers, but not PyTorch's numbers |
-| `torch.randint` | missing | high | |
-| `torch.randperm` | partial | medium | gives an `int[]`; Java's generator |
-| `torch.Generator`, `manual_seed` | partial | high | one global generator, `Torch.manualSeed`; no generator object; not PyTorch's stream |
-| `torch.normal`, `bernoulli`, `multinomial` | missing | medium | |
-| `torch.from_numpy`, `as_tensor`, `clone` | missing | medium | `clone` is the one that matters here |
+| `torch.rand`, `randn` | have | high | also FLOAT64 and from a `Generator`; Java's generator: same seed, same numbers, but not PyTorch's numbers |
+| `torch.randint` | have | high | INT64 |
+| `torch.randperm` | partial | medium | gives an `int[]`; Java's generator; also from a `Generator` |
+| `torch.Generator`, `manual_seed` | have | high | `new Generator().manualSeed(42)`, PyTorch's default seed; not PyTorch's stream of numbers |
+| `torch.normal`, `bernoulli`, `multinomial` | have | medium | `normal(mean, std, shape)` with numbers |
+| `torch.from_numpy`, `as_tensor`, `clone` | partial | medium | `x.clone()`, with gradient |
 
 ### Number types (dtypes)
 

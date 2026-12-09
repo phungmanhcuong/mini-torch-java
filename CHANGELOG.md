@@ -25,6 +25,10 @@ All notable changes to this project are documented here. The format follows
   `logsumexp`, `norm` (any p, infinity, 0), `all`, `any`, `countNonzero`, `amax`, `amin`, `min`, `maxWithIndices`,
   `minWithIndices` (a `ValuesIndices`), `argmax(dim, keepDim)`, `argmin`, `cumsum`, `cumprod`, `sort`, `argsort`,
   `topk`. 109 new cases recorded from PyTorch 2.15 (`reductions.json`).
+- Making tensors (`Creation`): `zeros`, `ones`, `full` of any kind; `arange(start, end, step)`, `linspace`,
+  `logspace`, `eye`; `zerosLike`, `onesLike`, `fullLike`, `randLike`, `randnLike`; `x.clone()`; random numbers of
+  FLOAT64, `randint`, `normal`, `bernoulli`, `multinomial`, and `Generator` objects of one's own
+  (`new Generator().manualSeed(42)`). 26 new cases recorded from PyTorch 2.15 (`creation.json`).
 
 ### Changed
 - Adam and AdamW update the weights in 32-bit floats, with the JDK's vector API when it is there (as PyTorch does

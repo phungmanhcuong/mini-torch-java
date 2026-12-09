@@ -39,6 +39,7 @@ where it behaves differently on purpose.
 | `x.data()` on a tensor that is not FLOAT32 | (no twin) | refused; `toDoubleArray()`, `toLongArray()`, `toBooleanArray()` give copies | `data()` is the tensor's own `float[]` |
 | `torch.sin`, `clamp`, `where` and the other operations of `MathOps` on FLOAT32 | float32 loops | 64-bit loops, the result rounded to 32 bits | one loop for every kind; the result is as close or closer, a little slower |
 | `expand`, `slice`, `select`, `narrow`, `split`, `diagonal` | views that share the numbers | copies | no operation changes numbers in place, so a copy reads the same; only `reshape`/`view`/`flatten`/`squeeze`/`unsqueeze`/`detach` share |
+| `torch.arange(2, 9, 3)` (whole numbers) | INT64 | `Torch.arange(2, 9, 3)` is FLOAT32; INT64 with `Torch.arange(2, 9, 3, DType.INT64)` | Java passes the numbers as `double`; `Torch.arange(end)` was FLOAT32 already |
 | `torch.save` | pickle | safetensors | reading a file must never run code |
 | Random numbers | PyTorch's generator | Java's | the same seed gives the same numbers on every run, but not PyTorch's |
 | A softmax share smaller than about e^-87 | a tiny number, down to e^-103 | 0 | the fast e^x works with normal 32-bit numbers only; the gap is below 0.00000000000000000000000000000000000001 |

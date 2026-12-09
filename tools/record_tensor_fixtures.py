@@ -389,8 +389,38 @@ def reductions():
     r.write("tensor/reductions.json")
 
 
+def creation():
+    """Making tensors: of a kind, counted, spaced, the identity table, alike, and a copy."""
+    r = Recorder(500)
+    r.one("zeros_int64", lambda: torch.zeros(2, 3, dtype=torch.int64), [])
+    r.one("ones_bool", lambda: torch.ones(2, dtype=torch.bool), [])
+    r.one("full_float64", lambda: torch.full((2, 2), 2.5, dtype=F64), [])
+    r.one("full_int64_cut", lambda: torch.full((3,), 7, dtype=torch.int64), [])
+    r.one("arange_float", lambda: torch.arange(0.0, 1.0, 0.1), [])
+    r.one("arange_negative_step", lambda: torch.arange(5.0, -1.0, -1.5), [])
+    r.one("arange_int64", lambda: torch.arange(2, 11, 3), [])
+    r.one("arange_float64", lambda: torch.arange(-1.0, 1.0, 0.25, dtype=F64), [])
+    r.one("linspace", lambda: torch.linspace(-1.0, 2.0, 7), [])
+    r.one("linspace_float64", lambda: torch.linspace(0.0, 1.0, 11, dtype=F64), [])
+    r.one("linspace_one", lambda: torch.linspace(3.0, 5.0, 1), [])
+    r.one("linspace_none", lambda: torch.linspace(3.0, 5.0, 0), [])
+    r.one("logspace", lambda: torch.logspace(-2.0, 2.0, 5, base=10.0), [])
+    r.one("logspace_base2", lambda: torch.logspace(0.0, 3.0, 4, base=2.0), [])
+    r.one("eye", lambda: torch.eye(3), [])
+    r.one("eye_wide", lambda: torch.eye(2, 4), [])
+    r.one("eye_int64", lambda: torch.eye(3, 2, dtype=torch.int64), [])
+    r.both("zeros_like", torch.zeros_like, [randn(2, 3)])
+    r.one("ones_like_int64", torch.ones_like, [ints(2, 2)])
+    r.both("full_like", lambda a: torch.full_like(a, -3.5), [randn(3)])
+    r.one("full_like_bool", lambda a: torch.full_like(a, 2.0), [bools(2)])
+    r.both("clone", lambda a: a.clone() * 2.0, [randn(2, 3)])
+    r.one("int64_clone", lambda a: a.clone(), [ints(4)])
+    r.write("tensor/creation.json")
+
+
 if __name__ == "__main__":
     dtypes()
     math()
     shape()
     reductions()
+    creation()
