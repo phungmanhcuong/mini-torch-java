@@ -1935,6 +1935,12 @@ public class Tensor {
 
     // ----- moving, repeating, picking and placing (ShapeOps); the results are copies, the kind stays
 
+    /** A copy of the numbers that the gradient flows through (PyTorch: {@code x.clone()}). */
+    @Override
+    public Tensor clone() {
+        return Wide.pick(this, shape, WideOps.range(0, numel()));
+    }
+
     /** {@link #reshape(int...)}: here it always shares the numbers, so it is PyTorch's view and reshape at once. */
     public Tensor view(int... newShape) {
         return reshape(newShape);
