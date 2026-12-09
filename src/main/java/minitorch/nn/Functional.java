@@ -41,6 +41,80 @@ public final class Functional {
         return x.logSoftmax(dim);
     }
 
+    /**
+     * GELU: x times the share of the standard bell curve below x (PyTorch: {@code F.gelu(x)}). Like relu, but
+     * smooth: a small negative number gives a small negative result, not 0.
+     */
+    public static Tensor gelu(Tensor x) {
+        return Elementwise.gelu(x);
+    }
+
+    /**
+     * GELU in one of PyTorch's two forms: "none" is the exact one, "tanh" the older shortcut
+     * 0.5 * x * (1 + tanh(sqrt(2/pi) * (x + 0.044715 * x^3))) that GPT-2 and others were trained with
+     * (PyTorch: {@code F.gelu(x, approximate=...)}).
+     */
+    public static Tensor gelu(Tensor x, String approximate) {
+        switch (approximate) {
+            case "none":
+                return Elementwise.gelu(x);
+            case "tanh":
+                return Elementwise.geluTanh(x);
+            default:
+                throw new IllegalArgumentException("gelu knows the forms \"none\" and \"tanh\"; got \""
+                                                   + approximate + "\"");
+        }
+    }
+
+    /** x for a positive number, 0.01 * x otherwise (PyTorch: {@code F.leaky_relu(x)}). */
+    public static Tensor leakyRelu(Tensor x) {
+        return Elementwise.leakyRelu(x, 0.01);
+    }
+
+    /**
+     * x for a positive number, negativeSlope * x otherwise, so a negative number still passes a little gradient
+     * (PyTorch: {@code F.leaky_relu(x, negative_slope)}).
+     */
+    public static Tensor leakyRelu(Tensor x, double negativeSlope) {
+        return Elementwise.leakyRelu(x, negativeSlope);
+    }
+
+    /** {@link #elu(Tensor, double)} with alpha = 1. */
+    public static Tensor elu(Tensor x) {
+        return Elementwise.elu(x, 1.0);
+    }
+
+    /** x for a positive number, alpha * (e^x - 1) otherwise: smooth, and never below -alpha (PyTorch: {@code F.elu}). */
+    public static Tensor elu(Tensor x, double alpha) {
+        return Elementwise.elu(x, alpha);
+    }
+
+    /** {@link #softplus(Tensor, double, double)} with beta = 1 and threshold = 20, PyTorch's defaults. */
+    public static Tensor softplus(Tensor x) {
+        return Elementwise.softplus(x, 1.0, 20.0);
+    }
+
+    /**
+     * log(1 + e^(beta * x)) / beta: a smooth relu that is always above 0 (PyTorch: {@code F.softplus}). Where
+     * beta * x is above {@code threshold} the result is x itself, as in PyTorch.
+     */
+    public static Tensor softplus(Tensor x, double beta, double threshold) {
+        return Elementwise.softplus(x, beta, threshold);
+    }
+
+    /** x * tanh(log(1 + e^x)) (PyTorch: {@code F.mish}). */
+    public static Tensor mish(Tensor x) {
+        return Elementwise.mish(x);
+    }
+
+    /**
+     * A cheap stand-in for silu, made of straight lines and one parabola: 0 below -3, x above 3, x * (x + 3) / 6
+     * between (PyTorch: {@code F.hardswish}).
+     */
+    public static Tensor hardswish(Tensor x) {
+        return Elementwise.hardswish(x);
+    }
+
     /** x . W^T + b, with W of shape (out, in); b may be null. */
     public static Tensor linear(Tensor x, Tensor weight, Tensor bias) {
         if (x.dim() == 0 || weight.dim() != 2 || x.size(-1) != weight.size(1)) {
